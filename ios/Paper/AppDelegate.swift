@@ -68,6 +68,9 @@ final class EditorController: UIViewController, WKNavigationDelegate, WKScriptMe
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
+    // Pull down from the top is Paper's gesture (rendered view); Control Center
+    // and notifications still open with a second swipe.
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .top }
 
     override func viewDidLoad() {
         super.viewDidLoad()

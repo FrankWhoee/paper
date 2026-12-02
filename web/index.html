@@ -907,7 +907,8 @@
     document.addEventListener('touchstart', e => {
       if (e.touches.length === 2) { t0 = { two: true, time: performance.now(), a: at(e.touches[0]), b: at(e.touches[1]), moved: false }; return; }
       if (e.touches.length !== 1) { t0 = null; return; }
-      t0 = { ...at(e.touches[0]), time: performance.now(), top: window.scrollY <= 0 };
+      // a pull counts if the page is at the top, or if it starts at the screen's top edge
+      t0 = { ...at(e.touches[0]), time: performance.now(), top: window.scrollY <= 0 || e.touches[0].clientY < 48 };
     }, { passive: true });
     document.addEventListener('touchmove', e => {
       if (!t0 || !t0.two || e.touches.length < 2) return;
