@@ -1,54 +1,27 @@
 // Paper — a minimalist writing app.
 // A thin native macOS shell around web/index.html using the system WebKit.
 // Documents are plain Markdown files in ~/Documents/Paper.
+// The Mac is the sync hub for the iOS app (see shared/Sync.swift).
 
 import Cocoa
 import WebKit
 
-// MARK: - Document store
+// MARK: - Storage
 
-let docsDir: URL = {
+// PAPER_HOME (for testing) keeps documents, sync state and prefs out of the real ones.
+let paperHome: URL? = ProcessInfo.processInfo.environment["PAPER_HOME"].map { URL(fileURLWithPath: $0) }
+
+let store: DocStore = {
     let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    let dir = base.appendingPathComponent("Paper", isDirectory: true)
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    return dir
+    return DocStore(dir: paperHome?.appendingPathComponent("docs") ?? base.appendingPathComponent("Paper", isDirectory: true),
+                    trashDir: nil)
 }()
 
-func fileURL(for id: String) -> URL? {
-    guard !id.isEmpty, id.count < 240, !id.contains("/"), !id.contains(":"), !id.hasPrefix(".") else { return nil }
-    return docsDir.appendingPathComponent(id).appendingPathExtension("md")
-}
+let prefs: UserDefaults = paperHome.flatMap { _ in UserDefaults(suiteName: "com.frankwhoee.paper.testing") } ?? .standard
 
-func title(of text: String) -> String {
-    for raw in text.split(separator: "\n", maxSplits: 200, omittingEmptySubsequences: true) {
-        var s = raw.trimmingCharacters(in: .whitespaces)
-        while let c = s.first, "#>-*+".contains(c) { s.removeFirst() }
-        s = s.replacingOccurrences(of: "*", with: "")
-            .replacingOccurrences(of: "_", with: "")
-            .replacingOccurrences(of: "`", with: "")
-            .trimmingCharacters(in: .whitespaces)
-        if !s.isEmpty { return String(s.prefix(80)) }
-    }
-    return "untitled"
-}
-
-func listDocuments() -> [[String: Any]] {
-    let fm = FileManager.default
-    let urls = (try? fm.contentsOfDirectory(at: docsDir,
-                                            includingPropertiesForKeys: [.contentModificationDateKey],
-                                            options: [.skipsHiddenFiles])) ?? []
-    var out: [[String: Any]] = []
-    for url in urls where url.pathExtension.lowercased() == "md" {
-        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        out.append([
-            "id": url.deletingPathExtension().lastPathComponent,
-            "title": title(of: text),
-            "modified": modified.timeIntervalSince1970 * 1000,
-        ])
-    }
-    return out
-}
+let syncStateURL: URL = paperHome?.appendingPathComponent("sync.json")
+    ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Paper/sync.json")
 
 // MARK: - App
 
@@ -58,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     var window: NSWindow!
     var web: WKWebView!
     var flushed = false
+    var hub: SyncHub!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
@@ -90,6 +64,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+
+        startSync()
+    }
+
+    // MARK: Sync
+
+    func js(_ call: String, _ args: [String: Any]) {
+        web.callAsyncJavaScript(call, arguments: args, in: nil, in: .page, completionHandler: nil)
+    }
+
+    func toast(_ msg: String, _ seconds: Double) {
+        js("if (window.paperToast) window.paperToast(msg, ms)", ["msg": msg, "ms": seconds * 1000])
+    }
+
+    func startSync() {
+        if paperHome != nil { syncDebug = { FileHandle.standardError.write("sync: \($0)\n".data(using: .utf8)!) } }
+        hub = SyncHub(store: store, stateURL: syncStateURL, name: Host.current().localizedName ?? "Mac")
+        hub.flush = { [weak self] done in
+            guard let web = self?.web else { done(); return }
+            web.callAsyncJavaScript("if (window.paperFlush) { await window.paperFlush(); } return true;",
+                                    arguments: [:], in: nil, in: .page) { _ in done() }
+        }
+        hub.changed = { [weak self] ids in
+            self?.js("if (window.paperExternal) window.paperExternal(ids)", ["ids": ids])
+        }
+        hub.toast = { [weak self] msg, seconds in self?.toast(msg, seconds) }
+        hub.start()
+        // testing only: PAPER_HOME=… PAPER_PAIR=1 starts pairing at launch and prints the code
+        if paperHome != nil, ProcessInfo.processInfo.environment["PAPER_PAIR"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                self.pairDevice(nil)
+                FileHandle.standardError.write("pairing code \(self.lastCode)\n".data(using: .utf8)!)
+            }
+        }
+    }
+
+    var lastCode = ""
+
+    @objc func pairDevice(_ sender: Any?) {
+        let code = hub.startPairing()
+        lastCode = code
+        let spaced = code.prefix(3) + " " + code.suffix(3)
+        toast("pairing code  \(spaced)\nopen Paper on your iPhone and enter it", 120)
     }
 
     // Save before quitting.
@@ -136,36 +153,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let id = body["id"] as? String ?? ""
         switch op {
         case "list":
-            replyHandler(listDocuments(), nil)
+            replyHandler(store.list(), nil)
         case "read":
-            guard let url = fileURL(for: id), let text = try? String(contentsOf: url, encoding: .utf8) else {
-                replyHandler(nil, nil); return
-            }
-            replyHandler(text, nil)
+            replyHandler(store.read(id), nil)
         case "write":
-            guard let url = fileURL(for: id), let text = body["text"] as? String else {
-                replyHandler(nil, "bad id"); return
-            }
+            guard let text = body["text"] as? String else { replyHandler(nil, "bad message"); return }
             do {
-                try text.write(to: url, atomically: true, encoding: .utf8)
+                try store.write(id, text)
+                hub?.localChanged()
                 replyHandler(true, nil)
             } catch {
                 replyHandler(nil, error.localizedDescription)
             }
         case "trash":
-            guard let url = fileURL(for: id), FileManager.default.fileExists(atPath: url.path) else {
-                replyHandler(false, nil); return
-            }
-            do {
-                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-                replyHandler(true, nil)
-            } catch {
-                replyHandler(nil, error.localizedDescription)
-            }
+            let ok = store.trash(id)
+            if ok { hub?.localChanged() }
+            replyHandler(ok, nil)
         case "getPref":
-            replyHandler(UserDefaults.standard.string(forKey: "pref." + (body["key"] as? String ?? "")), nil)
+            replyHandler(prefs.string(forKey: "pref." + (body["key"] as? String ?? "")), nil)
         case "setPref":
-            UserDefaults.standard.set(body["value"] as? String, forKey: "pref." + (body["key"] as? String ?? ""))
+            prefs.set(body["value"] as? String, forKey: "pref." + (body["key"] as? String ?? ""))
             replyHandler(true, nil)
         default:
             replyHandler(nil, "unknown op")
@@ -175,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     // MARK: Menu
 
     @objc func showFolder(_ sender: Any?) {
-        NSWorkspace.shared.open(docsDir)
+        NSWorkspace.shared.open(store.dir)
     }
 
     func buildMenu() {
@@ -195,6 +202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let fileMenu = NSMenu(title: "File")
         let show = fileMenu.addItem(withTitle: "Show Documents Folder", action: #selector(showFolder(_:)), keyEquivalent: "")
         show.target = self
+        let pair = fileMenu.addItem(withTitle: "Pair iPhone…", action: #selector(pairDevice(_:)), keyEquivalent: "")
+        pair.target = self
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         main.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = fileMenu

@@ -26,6 +26,13 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Paper syncs your documents directly with Paper on your iPhone.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_paper._tcp</string>
+        <string>_paper-pair._tcp</string>
+    </array>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
 </dict>
