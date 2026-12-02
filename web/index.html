@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Paper</title>
 <style>
   :root {
@@ -185,6 +185,17 @@
   }
   #code::placeholder { color: var(--dim); letter-spacing: 0; font-size: 0.625em; }
   #pairnote { margin: 0; color: var(--faint); font-size: 0.85em; }
+
+  /* ---------- phones ---------- */
+  @media (max-width: 700px) {
+    body { font-size: 16px; } /* 16px or more, or iOS zooms in on focus */
+    .page {
+      width: auto;
+      min-width: 0;
+      margin: 0 max(22px, env(safe-area-inset-right)) 0 max(22px, env(safe-area-inset-left));
+    }
+    #toast { bottom: max(5vh, env(safe-area-inset-bottom)); max-width: calc(100vw - 44px); white-space: pre-wrap; }
+  }
 
   /* Scroll position: a faint hairline on the right edge, shown only while scrolling. */
   #rail {
@@ -462,14 +473,16 @@
 
   function keepCaretInView(smooth = true) {
     if (document.activeElement !== ed) return;
-    const r = $('cursor').getBoundingClientRect(), vh = window.innerHeight;
+    // the visible area: on iOS the keyboard covers the bottom of the window
+    const vv = window.visualViewport, top = vv ? vv.offsetTop : 0, vh = vv ? vv.height : window.innerHeight;
+    const r = $('cursor').getBoundingClientRect();
     if (focusMode) {
-      const delta = r.top - vh * 0.42;
+      const delta = r.top - top - vh * 0.42;
       if (Math.abs(delta) > 4) window.scrollBy({ top: delta, behavior: smooth ? 'smooth' : 'auto' });
-    } else if (r.bottom > vh - 96) {
-      window.scrollBy({ top: r.bottom - vh + 96 });
-    } else if (r.top < 48) {
-      window.scrollBy({ top: r.top - 48 });
+    } else if (r.bottom > top + vh - 96) {
+      window.scrollBy({ top: r.bottom - top - vh + 96 });
+    } else if (r.top < top + 48) {
+      window.scrollBy({ top: r.top - top - 48 });
     }
   }
 
@@ -568,7 +581,7 @@
     sel = Math.max(0, all.findIndex(d => d.id === curId));
     filterLib(false);
     window.scrollTo(0, 0);
-    q.focus();
+    if (!touch) q.focus(); else if (document.activeElement) document.activeElement.blur();
   }
 
   function closeLib() {
@@ -587,7 +600,8 @@
   function drawLib() {
     armedDelete = null;
     if (!shown.length) {
-      const msg = q.value.trim() ? 'enter to start “' + esc(q.value.trim()) + '”' : `nothing here yet · ${MOD}N to begin`;
+      const msg = q.value.trim() ? (touch ? 'return' : 'enter') + ' to start “' + esc(q.value.trim()) + '”'
+        : touch ? 'nothing here yet · type a title to begin' : `nothing here yet · ${MOD}N to begin`;
       listEl.innerHTML = `<li class="empty">${msg}</li>`;
       return;
     }
@@ -861,6 +875,7 @@
   document.addEventListener('selectionchange', () => { if (document.activeElement === ed) schedule(); });
   document.addEventListener('mousemove', () => document.body.classList.remove('typing'));
   window.addEventListener('resize', () => { if (view === 'edit') render(false); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (view === 'edit') keepCaretInView(false); });
   document.fonts.ready.then(() => { if (view === 'edit') render(false); });
   window.addEventListener('beforeunload', () => { flush(); });
   window.addEventListener('blur', () => { flush(); });
@@ -882,6 +897,46 @@
     railTimer = setTimeout(() => rail.classList.remove('show'), 900);
   }, { passive: true });
 
+  // ================= touch =================
+  // swipe right: documents · swipe left: back · two-finger tap: focus mode ·
+  // pull down from the top: rendered view (and back)
+  const TOUCH_HELP = 'swipe right   documents\ntwo-finger tap   focus mode\npull down   render markdown';
+  if (touch) {
+    let t0 = null;
+    const at = p => ({ x: p.clientX, y: p.clientY });
+    document.addEventListener('touchstart', e => {
+      if (e.touches.length === 2) { t0 = { two: true, time: performance.now(), a: at(e.touches[0]), b: at(e.touches[1]), moved: false }; return; }
+      if (e.touches.length !== 1) { t0 = null; return; }
+      t0 = { ...at(e.touches[0]), time: performance.now(), top: window.scrollY <= 0 };
+    }, { passive: true });
+    document.addEventListener('touchmove', e => {
+      if (!t0 || !t0.two || e.touches.length < 2) return;
+      const d = (p, q) => Math.hypot(p.clientX - q.x, p.clientY - q.y);
+      if (d(e.touches[0], t0.a) > 12 || d(e.touches[1], t0.b) > 12) t0.moved = true;
+    }, { passive: true });
+    // iOS may cancel rather than end a two-finger touch (its own pinch/scroll
+    // recognisers see it first), so a cancel also completes a two-finger tap
+    const twoEnd = e => {
+      const s = t0;
+      if (!s || !s.two || e.touches.length) return false;
+      t0 = null;
+      if (!s.moved && performance.now() - s.time < 400 && view === 'edit') setFocus(!focusMode, true);
+      return true;
+    };
+    document.addEventListener('touchcancel', e => { if (!twoEnd(e) && !(t0 && t0.two)) t0 = null; }, { passive: true });
+    document.addEventListener('touchend', e => {
+      const s = t0;
+      if (!s) return;
+      if (s.two) { twoEnd(e); return; }
+      t0 = null;
+      const p = e.changedTouches[0], dx = p.clientX - s.x, dy = p.clientY - s.y;
+      if (performance.now() - s.time > 700) return;
+      if (dx > 80 && Math.abs(dy) < dx * 0.5) { if (view === 'edit' || view === 'preview') openLib(); }
+      else if (dx < -80 && Math.abs(dy) < -dx * 0.5) { if (view === 'lib') closeLib(); else if (view === 'pair') endPair(null); }
+      else if (s.top && dy > 110 && Math.abs(dx) < dy * 0.5 && (view === 'edit' || view === 'preview')) togglePreview();
+    }, { passive: true });
+  }
+
   // clicking the empty margins returns to the text
   document.addEventListener('mousedown', e => {
     if (view === 'edit' && e.target !== ed) { e.preventDefault(); ed.focus({ preventScroll: true }); }
@@ -899,7 +954,7 @@
     try { docs = (await api.list()) || []; } catch {}
     docs.sort((x, y) => y.modified - x.modified);
     if (docs.length) await openDoc(docs[0].id);
-    else { await newDoc(); setTimeout(() => toast(`${MOD}/ for shortcuts`, 2600), 600); }
+    else { await newDoc(); setTimeout(() => toast(touch ? TOUCH_HELP : `${MOD}/ for shortcuts`, touch ? 4000 : 2600), 600); }
   })().finally(() => bootDone());
 })();
 </script>
