@@ -79,7 +79,7 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 | ⌘O | document list (type to filter titles, ↑/↓, Enter opens; Enter on a non-matching query creates a document titled with it; Esc goes back) |
 | ⌘N | new document |
 | ⌘. | toggle focus mode (persisted) |
-| ⌘E | toggle rendered Markdown view, opened at the place being read: the caret's line if it's on screen, else the line a third of the way down (rendered blocks carry `data-l`, their source line). Esc, or typing any character, returns to editing |
+| ⌘E | toggle rendered Markdown view, opened at the place being read: the caret's line if it's on screen, else the line a third of the way down (rendered blocks carry `data-l`, their source line). Esc, or typing any character, returns to editing: to exactly where you were, or, if you scrolled the rendered view, to the text that was a third of the way down it |
 | ⌘I | word count and stats toast (words, characters, sentences, paragraphs, reading time; with a selection, its word count) |
 | ⌘S | flush the save now |
 | ⌘/ | shortcut hint toast |

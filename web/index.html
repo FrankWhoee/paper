@@ -569,7 +569,7 @@
   const newDoc = () => openDoc(newId(), '');
 
   // ================= views =================
-  let view = 'edit', editScroll = 0;
+  let view = 'edit', editScroll = 0, previewScroll = 0;
 
   function showEditor() {
     view = 'edit';
@@ -578,7 +578,20 @@
   }
 
   function togglePreview() {
-    if (view === 'preview') { showEditor(); window.scrollTo(0, editScroll); render(); return; }
+    if (view === 'preview') {
+      // back to editing: if the reader scrolled the rendered view, show the
+      // text they were looking at; otherwise return to exactly where they were
+      const back = Math.abs(window.scrollY - previewScroll) > 4 ? renderedAnchor() : null;
+      showEditor();
+      settleUntil = 0;   // don't let iOS's focus handling pull the page to the caret
+      render(false);   // the caret may be off screen; leave the view where the reader is
+      if (!back) { window.scrollTo(0, editScroll); return; }
+      let end = back.end;
+      while (end > back.line && !lines[end].trim()) end--;   // skip blank lines before the next block
+      const top = els[back.line].getBoundingClientRect().top, bottom = els[end].getBoundingClientRect().bottom;
+      window.scrollBy(0, top + back.frac * (bottom - top) - back.y);
+      return;
+    }
     if (view !== 'edit') return;
     editScroll = window.scrollY;
     const anchor = readingAnchor();
@@ -587,6 +600,7 @@
     wrap.hidden = true; preview.hidden = false;
     ed.blur();
     window.scrollTo(0, 0);
+    previewScroll = 0;
     // open at what the reader was looking at: the block holding that source
     // line goes to the same height on screen
     if (!anchor) return;
@@ -596,6 +610,22 @@
     const r = b.getBoundingClientRect();
     const y = r.top + (+b.dataset.l === anchor.line ? anchor.frac * r.height : 0);
     window.scrollTo(0, Math.max(0, y - anchor.y));
+    previewScroll = window.scrollY;
+  }
+
+  // In the rendered view: the block a third of the way down the screen, as the
+  // source lines it came from and how far into it that point is.
+  function renderedAnchor() {
+    const vh = window.innerHeight, y = vh / 3;
+    const blocks = [...preview.querySelectorAll('[data-l]')];
+    let i = -1;
+    for (let k = 0; k < blocks.length; k++) if (blocks[k].getBoundingClientRect().top <= y) i = k;
+    if (i < 0 || !els.length) return null;
+    const line = Math.min(+blocks[i].dataset.l, els.length - 1);
+    const next = blocks.slice(i + 1).find(x => +x.dataset.l > line);
+    const end = Math.min(next ? +next.dataset.l - 1 : els.length - 1, els.length - 1);
+    const r = blocks[i].getBoundingClientRect();
+    return { line, end: Math.max(line, end), frac: r.height ? Math.min(1, Math.max(0, (y - r.top) / r.height)) : 0, y };
   }
 
   // The source line being read, and where on screen it is: the caret's line if
