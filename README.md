@@ -1,11 +1,12 @@
 # paper
 
-A minimalist writing app for macOS. Just your text and a cursor.
+A minimalist writing app for macOS and iPhone. Just your text and a cursor.
 
 - Monospace, spacious, nothing on screen but the words
 - Write in Markdown; it stays plain text until you ask to see it rendered
 - Focus mode fades everything except the sentence you're writing
 - Every document is a plain `.md` file in `~/Documents/Paper`
+- Syncs with Paper on your iPhone directly, device to device: no server, no account
 
 ## Build
 
@@ -33,11 +34,51 @@ In the document list, typing a name that doesn't exist and pressing Enter starts
 
 **File → Show Documents Folder** opens `~/Documents/Paper` in Finder. Any `.md` file you drop there shows up in the list.
 
+## iPhone
+
+Open `ios/Paper.xcodeproj` in Xcode, choose your iPhone as the run destination,
+pick your Apple ID under *Signing & Capabilities → Team*, and press Run. With a
+free Apple ID the app has to be reinstalled from Xcode every 7 days; a paid
+developer account makes that a year.
+
+On the phone there are no keys, so:
+
+| Gesture | Action |
+|---|---|
+| swipe right | documents (swipe left to go back) |
+| two-finger tap | focus mode |
+| pull down from the top | render markdown (pull down again to return) |
+
+A hardware keyboard gets the same ⌘ shortcuts as the Mac.
+
+## Sync
+
+The Mac is the source of truth; phones sync with it directly.
+
+1. On the Mac: **File → Pair iPhone…** shows a 6-digit code for two minutes.
+2. Open Paper on the iPhone; it asks for the code. That's it.
+
+After that, whenever Paper is open on the phone and the Mac is awake with Paper
+running, they sync within a second or two, and edits stream across while both
+are open. Nearby, they find each other on their own (same Wi-Fi, or Apple's
+peer-to-peer Wi-Fi when there's no shared network). From farther away, put the
+Mac's address on a network you share, such as its ZeroTier IP, in
+**Settings → Paper → Mac address**.
+
+If a document was changed on both sides since the last sync, both versions are
+kept: the Mac's keeps the document and the phone's becomes a new one titled
+"… (from iPhone)". Nothing is overwritten.
+
+Connections are encrypted (TLS with a key only your devices share). iOS doesn't
+let apps sync in the background, so the phone catches up whenever you open it.
+
 ## Layout
 
 ```
-web/index.html   the editor (also runs in a plain browser, saving to localStorage)
-app/main.swift   native shell: window, menus, file storage
-app/Info.plist
+web/index.html     the editor, shared by both apps (also runs in a plain browser, saving to localStorage)
+app/main.swift     Mac shell: window, menus, file storage, sync hub
+shared/Sync.swift  documents on disk, pairing and sync (Mac and iPhone)
+ios/               iPhone/iPad app (Xcode project)
+tests/run.sh       sync tests over loopback
 build.sh
 ```
