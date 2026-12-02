@@ -978,9 +978,17 @@
     }, { passive: true });
   }
 
-  // clicking the empty margins returns to the text
+  // clicking the empty margins returns to the text; below the text, the
+  // caret goes to the end of the document
   document.addEventListener('mousedown', e => {
-    if (view === 'edit' && e.target !== ed) { e.preventDefault(); ed.focus({ preventScroll: true }); }
+    if (view !== 'edit' || e.target === ed) return;
+    e.preventDefault();
+    ed.focus({ preventScroll: true });
+    if (e.clientY > $('stack').getBoundingClientRect().bottom) {
+      const n = ed.value.length;
+      ed.setSelectionRange(n, n);
+      render();
+    }
   });
 
   // ================= boot =================
