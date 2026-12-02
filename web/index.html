@@ -450,20 +450,24 @@
     const cursor = $('cursor');
     const mr = mirror.getBoundingClientRect(), er = el.getBoundingClientRect();
     const lh = parseFloat(getComputedStyle(mirror).lineHeight);
-    const row = r => Math.max(0, Math.floor((r.top + r.height / 2 - er.top) / lh));
-    let x = 0, n = 0, r;
+    // The caret's height comes from the character it sits beside, not from
+    // row × line-height: phones round each line box to device pixels, so a
+    // computed row drifts further off the deeper it is in a long paragraph.
+    const mid = r => (r.top + r.bottom) / 2 - mr.top;
+    let x = 0, y = er.top - mr.top + lh / 2, r;   // an empty line
     if (col < line.length && (r = charRect(el, col))) {
-      x = r.left - mr.left; n = row(r);             // just before the next character
+      x = r.left - mr.left; y = mid(r);             // just before the next character
     } else if (col > 0 && (r = charRect(el, col - 1))) {
-      x = r.right - mr.left; n = row(r);            // end of the line
+      x = r.right - mr.left; y = mid(r);            // end of the line
       if (WS.test(line[col - 1]) && r.right >= mr.right - 0.5) {
         // a hanging space: at the end of the document the next character
         // starts a new line; otherwise stay on this line, since the next
         // visual line belongs to the paragraph below
-        if (el === els[els.length - 1]) { x = 0; n++; } else x = mr.width;
+        if (el === els[els.length - 1]) { x = 0; y += lh; } else x = mr.width;
       }
     }
-    const y = er.top - mr.top + n * lh + lh / 2;
+    // iOS can focus the textarea without a focus event, so check here too
+    document.body.classList.toggle('edfocus', document.activeElement === ed);
     cursor.style.transform = `translate(${x}px, ${y}px)`;
     // restart the blink so the caret stays solid while typing
     cursor.style.animation = 'none';
