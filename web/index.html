@@ -168,6 +168,24 @@
   }
   #toast.show { opacity: 1; }
 
+  /* ---------- pairing (iPhone) ---------- */
+  #pair { padding-top: 30vh; }
+  #code {
+    width: 100%;
+    font: inherit;
+    font-size: 1.6em;
+    letter-spacing: 0.3em;
+    color: var(--fg);
+    background: transparent;
+    border: 0;
+    outline: none;
+    padding: 0;
+    margin: 0 0 1em;
+    caret-color: var(--fg);
+  }
+  #code::placeholder { color: var(--dim); letter-spacing: 0; font-size: 0.625em; }
+  #pairnote { margin: 0; color: var(--faint); font-size: 0.85em; }
+
   /* Scroll position: a faint hairline on the right edge, shown only while scrolling. */
   #rail {
     position: fixed;
@@ -197,6 +215,10 @@
     <input id="q" type="text" placeholder="find or start…" spellcheck="false" autocomplete="off" aria-label="Find a document">
     <ul id="list"></ul>
   </section>
+  <section id="pair" class="page" hidden>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="pairing code" spellcheck="false" aria-label="Pairing code">
+    <p id="pairnote"></p>
+  </section>
   <div id="toast"></div>
   <div id="rail" aria-hidden="true"></div>
 
@@ -206,6 +228,7 @@
   const ed = $('ed'), mirror = $('mirror'), wrap = $('wrap'), preview = $('preview');
   const lib = $('lib'), q = $('q'), listEl = $('list'), toastEl = $('toast');
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const touch = 'ontouchstart' in window && navigator.maxTouchPoints > 0;
   const MOD = isMac ? '⌘' : 'Ctrl+';
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -256,6 +279,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
   }
+  window.paperToast = toast;
 
   // ================= sentence detection =================
   const TERM = /[.!?…]/, CLOSE = /["'”’)\]»*_]/, WS = /\s/;
@@ -618,6 +642,70 @@
     d.id === curId ? closeLib() : openDoc(d.id);
   });
 
+  // ================= sync =================
+  // The native app calls these when another device changed documents. They
+  // wait for boot: the native side may call in while the first document is
+  // still opening.
+  let bootDone;
+  const booted = new Promise(r => { bootDone = r; });
+  const byNewest = docs => (docs || []).sort((x, y) => y.modified - x.modified);
+  window.paperExternal = async ids => {
+    await booted;
+    if (view === 'lib') {
+      try { all = byNewest(await api.list()); } catch {}
+      filterLib(false);
+    }
+    if (!curId || !ids.includes(curId) || ed.value !== savedText) return;  // unsaved typing wins; the next sync sorts it out
+    const text = await api.read(curId);
+    if (ed.value !== savedText) return;
+    if (text == null) {   // deleted on another device
+      curId = null; savedText = ''; ed.value = ''; resetMirror();
+      if (view === 'lib') return;
+      let docs = [];
+      try { docs = byNewest(await api.list()); } catch {}
+      docs.length ? openDoc(docs[0].id) : newDoc();
+      return;
+    }
+    if (text === ed.value) return;
+    const a = ed.selectionStart, b = ed.selectionEnd, y = window.scrollY;
+    ed.value = text; savedText = text;
+    resetMirror();
+    ed.setSelectionRange(Math.min(a, text.length), Math.min(b, text.length));
+    if (view === 'edit') { render(false); window.scrollTo(0, y); }
+  };
+
+  // Pairing: the iPhone asks for the code the Mac shows.
+  const pairEl = $('pair'), codeEl = $('code');
+  let pairResolve = null, pairFrom = 'edit';
+  window.paperAskCode = name => booted.then(() => new Promise(resolve => {
+    if (pairResolve) pairResolve(null);
+    pairResolve = resolve;
+    if (view !== 'pair') pairFrom = view;
+    flush();
+    view = 'pair';
+    wrap.hidden = true; preview.hidden = true; lib.hidden = true; pairEl.hidden = false;
+    codeEl.value = '';
+    $('pairnote').textContent = `shown on ${name}` + (touch ? '' : ' · esc to skip');
+    window.scrollTo(0, 0);
+    codeEl.focus();
+  }));
+  function endPair(code) {
+    const resolve = pairResolve;
+    pairResolve = null;
+    pairEl.hidden = true;
+    codeEl.blur();
+    if (pairFrom === 'lib') openLib(); else { showEditor(); render(false); }
+    if (resolve) resolve(code);
+  }
+  codeEl.addEventListener('input', () => {
+    const d = codeEl.value.replace(/\D/g, '').slice(0, 6);
+    codeEl.value = d.length > 3 ? d.slice(0, 3) + ' ' + d.slice(3) : d;
+    if (d.length === 6) endPair(d);
+  });
+  codeEl.addEventListener('keydown', e => {
+    if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); endPair(null); }
+  });
+
   // ================= markdown =================
   const safeUrl = u => (/^\s*(javascript|vbscript|data):/i.test(u) && !/^data:image\//i.test(u) ? '#' : u).replace(/"/g, '&quot;');
 
@@ -743,6 +831,7 @@
   ].join('\n');
 
   document.addEventListener('keydown', e => {
+    if (view === 'pair') return;
     const mod = isMac ? e.metaKey : e.ctrlKey;
     if (mod && !e.altKey && !e.shiftKey) {
       const k = e.key.toLowerCase();
@@ -811,7 +900,7 @@
     docs.sort((x, y) => y.modified - x.modified);
     if (docs.length) await openDoc(docs[0].id);
     else { await newDoc(); setTimeout(() => toast(`${MOD}/ for shortcuts`, 2600), 600); }
-  })();
+  })().finally(() => bootDone());
 })();
 </script>
 </body>
