@@ -109,6 +109,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         toast("pairing code  \(spaced)\nopen Paper on your iPhone and enter it", 120)
     }
 
+    /// Quit (saving as usual) and open the app again from the same place on
+    /// disk, so a freshly installed build takes over. A small shell waits for
+    /// this process to exit before reopening.
+    @objc func restartApp(_ sender: Any?) {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        var open = "/usr/bin/open"
+        if paperHome != nil { open += " --env PAPER_HOME=\"$1\"" }   // testing: keep using the test data
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; \(open) \"$0\"",
+                       Bundle.main.bundlePath, paperHome?.path ?? ""]
+        do { try p.run() } catch { toast("couldn't restart", 2); return }
+        NSApp.terminate(nil)
+    }
+
     // Save before quitting.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if flushed || web == nil { return .terminateNow }
@@ -195,6 +210,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let hideOthers = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(.separator())
+        let restart = appMenu.addItem(withTitle: "Restart Paper", action: #selector(restartApp(_:)), keyEquivalent: "")
+        restart.target = self
         appMenu.addItem(withTitle: "Quit Paper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         main.addItem(withTitle: "Paper", action: nil, keyEquivalent: "").submenu = appMenu
 

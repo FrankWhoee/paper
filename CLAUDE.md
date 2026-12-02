@@ -85,7 +85,7 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 | ⌘/ | shortcut hint toast |
 | ⌘⌫ | in the list: delete the selected document (press twice to confirm) |
 
-**Important:** don't add these as `NSMenu` key equivalents in Swift. Menu key equivalents swallow the keystroke before WebKit sees it. The Swift menu only defines standard items (Quit, Hide, Close, Undo/Redo/Cut/Copy/Paste/Select All, Full Screen, Minimize). The Edit menu has to exist for copy/paste/undo to work in WKWebView.
+**Important:** don't add these as `NSMenu` key equivalents in Swift. Menu key equivalents swallow the keystroke before WebKit sees it. The Swift menu only defines standard items plus Paper → Restart Paper (quits, saving as usual, then a small shell waits for the process to exit and `open`s the same bundle, so a newly installed build takes over; under PAPER_HOME it passes that along with `open --env`) (Quit, Hide, Close, Undo/Redo/Cut/Copy/Paste/Select All, Full Screen, Minimize). The Edit menu has to exist for copy/paste/undo to work in WKWebView.
 
 The Markdown renderer is a small hand-written one in `index.html` (`markdown()` / `inline()`): headings, emphasis, code, fenced blocks, lists, task lists, quotes, links, images and hr. It escapes HTML, and `javascript:`/`data:` URLs (other than images) are neutralised. Links in the rendered view open in the default browser via `decidePolicyFor`.
 
