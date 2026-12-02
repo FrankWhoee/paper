@@ -473,16 +473,36 @@
 
   function keepCaretInView(smooth = true) {
     if (document.activeElement !== ed) return;
-    // the visible area: on iOS the keyboard covers the bottom of the window
-    const vv = window.visualViewport, top = vv ? vv.offsetTop : 0, vh = vv ? vv.height : window.innerHeight;
+    // Work in page coordinates. On iOS the keyboard covers the bottom of the
+    // window, and the visual viewport can sit apart from the layout one, so the
+    // visible part of the page is visualViewport.pageTop … + height.
+    const vv = window.visualViewport;
+    const top = vv ? vv.pageTop : window.scrollY, vh = vv ? vv.height : window.innerHeight;
     const r = $('cursor').getBoundingClientRect();
+    const y0 = r.top + window.scrollY - top, y1 = r.bottom + window.scrollY - top;   // caret within the visible area
     if (focusMode) {
-      const delta = r.top - top - vh * 0.42;
+      const delta = y0 - vh * 0.42;
       if (Math.abs(delta) > 4) window.scrollBy({ top: delta, behavior: smooth ? 'smooth' : 'auto' });
-    } else if (r.bottom > top + vh - 96) {
-      window.scrollBy({ top: r.bottom - top - vh + 96 });
-    } else if (r.top < top + 48) {
-      window.scrollBy({ top: r.top - top - 48 });
+    } else if (y1 > vh - 96) {
+      window.scrollBy({ top: y1 - vh + 96 });
+    } else if (y0 < 48) {
+      window.scrollBy({ top: y0 - 48 });
+    }
+  }
+
+  // When the keyboard comes up, iOS scrolls the caret into view itself, but as
+  // if the keyboard weren't there, which can leave the line behind it. For a
+  // moment after focusing (or the keyboard moving), put the caret back in view
+  // whenever the page scrolls.
+  let settleUntil = 0;
+  if (touch) {
+    const settle = () => { settleUntil = performance.now() + 1000; };
+    const resettle = () => { if (view === 'edit' && performance.now() < settleUntil) keepCaretInView(false); };
+    ed.addEventListener('focus', settle);
+    window.addEventListener('scroll', resettle, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', settle);
+      window.visualViewport.addEventListener('scroll', resettle);
     }
   }
 
