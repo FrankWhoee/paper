@@ -581,11 +581,37 @@
     if (view === 'preview') { showEditor(); window.scrollTo(0, editScroll); render(); return; }
     if (view !== 'edit') return;
     editScroll = window.scrollY;
+    const anchor = readingAnchor();
     preview.innerHTML = markdown(ed.value);
     view = 'preview';
     wrap.hidden = true; preview.hidden = false;
     ed.blur();
     window.scrollTo(0, 0);
+    // open at what the reader was looking at: the block holding that source
+    // line goes to the same height on screen
+    if (!anchor) return;
+    let b = null;
+    for (const x of preview.querySelectorAll('[data-l]')) { if (+x.dataset.l <= anchor.line) b = x; else break; }
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    const y = r.top + (+b.dataset.l === anchor.line ? anchor.frac * r.height : 0);
+    window.scrollTo(0, Math.max(0, y - anchor.y));
+  }
+
+  // The source line being read, and where on screen it is: the caret's line if
+  // the caret is in view, otherwise the line a third of the way down.
+  function readingAnchor() {
+    if (!els.length) return null;
+    const vv = window.visualViewport, top = vv ? vv.offsetTop : 0, vh = vv ? vv.height : window.innerHeight;
+    const c = $('cursor').getBoundingClientRect();
+    const y = document.activeElement === ed && c.top >= top && c.bottom <= top + vh ? (c.top + c.bottom) / 2 : top + vh / 3;
+    let lo = 0, hi = els.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (els[mid].getBoundingClientRect().top <= y) lo = mid; else hi = mid - 1;
+    }
+    const r = els[lo].getBoundingClientRect();
+    return { line: lo, frac: r.height ? Math.min(1, Math.max(0, (y - r.top) / r.height)) : 0, y: y - top };
   }
 
   function setFocus(on, announce) {
@@ -784,25 +810,28 @@
   };
   const startsBlock = l => RE.fence.test(l) || RE.heading.test(l) || RE.hr.test(l) || RE.quote.test(l) || RE.ul.test(l) || RE.ol.test(l);
 
-  function markdown(src) {
+  // Each top-level block carries data-l, the source line it starts on, so the
+  // rendered view can open at the place the reader was looking at.
+  function markdown(src, base = 0) {
     const L = src.replace(/\r\n?/g, '\n').split('\n');
     let out = '', i = 0, m;
     while (i < L.length) {
       const l = L[i];
       if (!l.trim()) { i++; continue; }
+      const at = ` data-l="${base + i}"`;
       if ((m = l.match(RE.fence))) {
         const buf = []; i++;
         while (i < L.length && !L[i].trim().startsWith(m[1])) buf.push(L[i++]);
         i++;
-        out += '<pre><code>' + esc(buf.join('\n')) + '</code></pre>';
+        out += `<pre${at}><code>` + esc(buf.join('\n')) + '</code></pre>';
       } else if ((m = l.match(RE.heading))) {
-        out += `<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`; i++;
+        out += `<h${m[1].length}${at}>${inline(m[2])}</h${m[1].length}>`; i++;
       } else if (RE.hr.test(l)) {
-        out += '<hr>'; i++;
+        out += `<hr${at}>`; i++;
       } else if (RE.quote.test(l)) {
-        const buf = [];
+        const buf = [], start = i;
         while (i < L.length && L[i].trim() && RE.quote.test(L[i])) buf.push(L[i++].replace(RE.quote, ''));
-        out += '<blockquote>' + markdown(buf.join('\n')) + '</blockquote>';
+        out += `<blockquote${at}>` + markdown(buf.join('\n'), base + start) + '</blockquote>';
       } else if (RE.ul.test(l) || RE.ol.test(l)) {
         const re = RE.ul.test(l) ? RE.ul : RE.ol, tag = re === RE.ul ? 'ul' : 'ol', items = [];
         while (i < L.length && L[i].trim()) {
@@ -811,14 +840,14 @@
           else items[items.length - 1] += '\n' + L[i].trim();
           i++;
         }
-        out += `<${tag}>` + items.map(it => {
+        out += `<${tag}${at}>` + items.map(it => {
           const task = it.match(/^\[([ xX])\]\s+/);
           return '<li>' + (task ? (task[1] === ' ' ? '☐ ' : '☑ ') + inline(it.slice(task[0].length)) : inline(it)) + '</li>';
         }).join('') + `</${tag}>`;
       } else {
         const buf = [];
         while (i < L.length && L[i].trim() && !startsBlock(L[i])) buf.push(L[i++]);
-        out += '<p>' + inline(buf.join('\n')) + '</p>';
+        out += `<p${at}>` + inline(buf.join('\n')) + '</p>';
       }
     }
     return out;
