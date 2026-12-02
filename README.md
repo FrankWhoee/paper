@@ -46,8 +46,8 @@ On the phone there are no keys, so:
 | Gesture | Action |
 |---|---|
 | swipe right | documents (swipe left to go back) |
+| swipe left | render markdown (swipe right to go back) |
 | two-finger tap | focus mode |
-| pull down from the top | render markdown (pull down again to return) |
 
 A hardware keyboard gets the same ⌘ shortcuts as the Mac.
 

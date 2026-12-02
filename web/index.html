@@ -922,17 +922,17 @@
   }, { passive: true });
 
   // ================= touch =================
-  // swipe right: documents · swipe left: back · two-finger tap: focus mode ·
-  // pull down from the top: rendered view (and back)
-  const TOUCH_HELP = 'swipe right   documents\ntwo-finger tap   focus mode\npull down   render markdown';
+  // Swipes move along documents ← editor → rendered view:
+  // swipe right: documents (or back from the rendered view) ·
+  // swipe left: rendered view (or back from documents) · two-finger tap: focus mode
+  const TOUCH_HELP = 'swipe right   documents\nswipe left   render markdown\ntwo-finger tap   focus mode';
   if (touch) {
     let t0 = null;
     const at = p => ({ x: p.clientX, y: p.clientY });
     document.addEventListener('touchstart', e => {
       if (e.touches.length === 2) { t0 = { two: true, time: performance.now(), a: at(e.touches[0]), b: at(e.touches[1]), moved: false }; return; }
       if (e.touches.length !== 1) { t0 = null; return; }
-      // a pull counts if the page is at the top, or if it starts at the screen's top edge
-      t0 = { ...at(e.touches[0]), time: performance.now(), top: window.scrollY <= 0 || e.touches[0].clientY < 48 };
+      t0 = { ...at(e.touches[0]), time: performance.now() };
     }, { passive: true });
     document.addEventListener('touchmove', e => {
       if (!t0 || !t0.two || e.touches.length < 2) return;
@@ -956,9 +956,11 @@
       t0 = null;
       const p = e.changedTouches[0], dx = p.clientX - s.x, dy = p.clientY - s.y;
       if (performance.now() - s.time > 700) return;
-      if (dx > 80 && Math.abs(dy) < dx * 0.5) { if (view === 'edit' || view === 'preview') openLib(); }
-      else if (dx < -80 && Math.abs(dy) < -dx * 0.5) { if (view === 'lib') closeLib(); else if (view === 'pair') endPair(null); }
-      else if (s.top && dy > 110 && Math.abs(dx) < dy * 0.5 && (view === 'edit' || view === 'preview')) togglePreview();
+      if (dx > 80 && Math.abs(dy) < dx * 0.5) {
+        if (view === 'edit') openLib(); else if (view === 'preview') togglePreview();
+      } else if (dx < -80 && Math.abs(dy) < -dx * 0.5) {
+        if (view === 'edit') togglePreview(); else if (view === 'lib') closeLib(); else if (view === 'pair') endPair(null);
+      }
     }, { passive: true });
   }
 
