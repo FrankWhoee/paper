@@ -571,10 +571,10 @@
   // ================= views =================
   let view = 'edit', editScroll = 0, previewScroll = 0;
 
-  function showEditor() {
+  function showEditor(focus = true) {
     view = 'edit';
     lib.hidden = true; preview.hidden = true; wrap.hidden = false;
-    ed.focus({ preventScroll: true });
+    if (focus) ed.focus({ preventScroll: true });
   }
 
   function togglePreview() {
@@ -582,8 +582,10 @@
       // back to editing: if the reader scrolled the rendered view, show the
       // text they were looking at; otherwise return to exactly where they were
       const back = Math.abs(window.scrollY - previewScroll) > 4 ? renderedAnchor() : null;
-      showEditor();
-      settleUntil = 0;   // don't let iOS's focus handling pull the page to the caret
+      // On a phone, focusing would bring up the keyboard, and iOS would scroll
+      // to the caret; the reader taps the text to start editing instead.
+      showEditor(!touch);
+      settleUntil = 0;
       render(false);   // the caret may be off screen; leave the view where the reader is
       if (!back) { window.scrollTo(0, editScroll); return; }
       let end = back.end;
