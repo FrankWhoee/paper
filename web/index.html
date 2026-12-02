@@ -498,14 +498,27 @@
   // if the keyboard weren't there, which can leave the line behind it. For a
   // moment after focusing (or the keyboard moving), put the caret back in view
   // whenever the page scrolls.
-  let settleUntil = 0;
+  let settleUntil = 0, fingerDown = false;
   if (touch) {
     const settle = () => { settleUntil = performance.now() + 1000; };
-    const resettle = () => { if (view === 'edit' && performance.now() < settleUntil) keepCaretInView(false); };
+    const resettle = () => { if (view === 'edit' && !fingerDown && performance.now() < settleUntil) keepCaretInView(false); };
+    document.addEventListener('touchstart', () => { fingerDown = true; settleUntil = 0; }, { passive: true, capture: true });
+    document.addEventListener('touchend', e => { if (!e.touches.length) fingerDown = false; }, { passive: true, capture: true });
+    document.addEventListener('touchcancel', e => { if (!e.touches.length) fingerDown = false; }, { passive: true, capture: true });
     ed.addEventListener('focus', settle);
     window.addEventListener('scroll', resettle, { passive: true });
     if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', settle);
+      // While the keyboard is up, iOS reports the visible height wobbling by a
+      // fraction of a pixel as the page scrolls; only a real change (the
+      // keyboard opening, closing or resizing) should bring the caret back.
+      let lastH = window.visualViewport.height;
+      window.visualViewport.addEventListener('resize', () => {
+        const h = window.visualViewport.height;
+        if (Math.abs(h - lastH) < 40) return;
+        lastH = h;
+        settle();
+        if (view === 'edit' && !fingerDown) keepCaretInView(false);
+      });
       window.visualViewport.addEventListener('scroll', resettle);
     }
   }
@@ -899,7 +912,8 @@
   document.addEventListener('selectionchange', () => { if (document.activeElement === ed) schedule(); });
   document.addEventListener('mousemove', () => document.body.classList.remove('typing'));
   window.addEventListener('resize', () => { if (view === 'edit') render(false); });
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (view === 'edit') keepCaretInView(false); });
+  // on touch devices the keyboard's resize is handled with the settle logic above
+  if (window.visualViewport && !touch) window.visualViewport.addEventListener('resize', () => { if (view === 'edit') keepCaretInView(false); });
   document.fonts.ready.then(() => { if (view === 'edit') render(false); });
   window.addEventListener('beforeunload', () => { flush(); });
   window.addEventListener('blur', () => { flush(); });
