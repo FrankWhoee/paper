@@ -264,7 +264,12 @@ private func randomKey() -> String {
 // MARK: - Hub (Mac)
 
 final class SyncHub {
-    struct State: Codable { var id: String; var key: String }
+    struct State: Codable {
+        var id: String
+        var key: String
+        /// When each device (by name) last talked to this Mac, ms since 1970.
+        var seen: [String: Double]? = nil
+    }
 
     let store: DocStore
     let stateURL: URL
@@ -275,6 +280,8 @@ final class SyncHub {
     var changed: ([String]) -> Void = { _ in }
     /// A transient message and how many seconds to show it.
     var toast: (String, Double) -> Void = { _, _ in }
+    /// Something in status() changed.
+    var statusChanged: () -> Void = {}
 
     private var state: State
     private var listener: NWListener?
@@ -339,10 +346,32 @@ final class SyncHub {
 
     var connectedCount: Int { clients.count }
 
+    /// For the documents list: each device that has synced, newest first,
+    /// whether it's connected now and when it last talked to this Mac.
+    func status() -> [String: Any] {
+        let live = Set(clients.map(\.name).filter { !$0.isEmpty })
+        let devices = (state.seen ?? [:]).sorted { $0.value > $1.value }.prefix(3).map {
+            ["name": $0.key, "connected": live.contains($0.key), "last": $0.value] as [String: Any]
+        }
+        return ["role": "mac", "devices": Array(devices)]
+    }
+
+    private func saw(_ name: String, save: Bool) {
+        guard !name.isEmpty else { return }
+        var seen = state.seen ?? [:]
+        seen[name] = Date().timeIntervalSince1970 * 1000
+        state.seen = seen
+        if save { saveJSON(state, to: stateURL) }
+    }
+
     private func accept(_ c: NWConnection) {
         let w = Wire(c)
         w.onMessage = { [weak self, weak w] m in if let self = self, let w = w { self.handle(m, from: w) } }
-        w.onClose = { [weak self, weak w] in self?.clients.removeAll { $0 === w } }
+        w.onClose = { [weak self, weak w] in
+            guard let self = self else { return }
+            self.clients.removeAll { $0 === w }
+            if let w = w, !w.name.isEmpty { self.saw(w.name, save: true); self.statusChanged() }
+        }
         clients.append(w)
         w.start()
     }
@@ -356,9 +385,12 @@ final class SyncHub {
         let reply: ([String: Any]) -> Void = { r in var r = r; r["rid"] = rid; w.send(r) }
         let id = m["id"] as? String ?? ""
         let base = m["base"] as? String
-        switch m["op"] as? String {
+        let op = m["op"] as? String
+        if op == "hello", let n = m["name"] as? String { w.name = n }
+        saw(w.name, save: op == "hello")
+        if op == "hello" { statusChanged() }
+        switch op {
         case "hello", "manifest":
-            if let n = m["name"] as? String { w.name = n }
             flush { reply(self.manifest()) }
         case "get":
             reply(["op": "doc", "text": store.read(id) ?? NSNull()])
@@ -450,6 +482,8 @@ final class SyncHub {
             w.send(["op": "paired", "key": self.state.key, "id": self.state.id, "name": self.name,
                     "addrs": SyncNet.addresses(), "port": Int(self.port)])
             self.stopPairing()
+            self.saw(who, save: true)
+            self.statusChanged()
             self.toast("paired with \(who)", 2.6)
         }
         pairWires.append(w)
@@ -476,6 +510,8 @@ final class SyncPeer {
         var addrs: [String] = []
         var port: UInt16 = SyncNet.port
         var bases: [String: String] = [:]
+        /// When the last full sync finished, ms since 1970.
+        var lastSync: Double? = nil
     }
 
     let store: DocStore
@@ -494,6 +530,8 @@ final class SyncPeer {
     var askCode: (String, @escaping (String?) -> Void) -> Void = { _, f in f(nil) }
     /// Called when a sync round finishes (or the connection drops mid-way).
     var onIdle: (() -> Void)?
+    /// Something in status() changed.
+    var statusChanged: () -> Void = {}
 
     private(set) var state: State
     private var running = false
@@ -509,6 +547,9 @@ final class SyncPeer {
     private var localWork: DispatchWorkItem?
     private var asking = false
     private var pairWires: [Wire] = []
+    /// Connection rounds since the last connection; after the first one fails
+    /// the Mac counts as unreachable rather than still being looked for.
+    private var attempts = 0
 
     init(store: DocStore, stateURL: URL, name: String, label: String) {
         self.store = store
@@ -521,11 +562,22 @@ final class SyncPeer {
     var isPaired: Bool { state.key != nil }
     var isConnected: Bool { wire != nil }
 
+    /// For the documents list.
+    func status() -> [String: Any] {
+        var s: [String: Any] = ["role": "phone", "paired": isPaired, "mac": state.macName ?? "your Mac"]
+        if let t = state.lastSync { s["last"] = t }
+        s["state"] = !running ? "stopped" : wire != nil ? (syncing ? "syncing" : "connected")
+            : attempts <= 1 ? "connecting" : "offline"
+        return s
+    }
+
     func start() {
         if running { requestSync(); return }
         running = true
+        attempts = 0
         browsePairing()
         if isPaired { connect() }
+        statusChanged()
     }
 
     func stop() {
@@ -538,12 +590,14 @@ final class SyncPeer {
         candidates = [:]
         pairWires.forEach { $0.close() }
         wire?.close()
+        statusChanged()
     }
 
     func forget() {
         stop()
         state = State()
         saveJSON(state, to: stateURL)
+        statusChanged()
     }
 
     /// The editor saved or deleted something here.
@@ -564,6 +618,8 @@ final class SyncPeer {
 
     private func connect() {
         guard running, isPaired, wire == nil else { return }
+        attempts += 1
+        if attempts == 2 { statusChanged() }
         if browser == nil {
             let b = NWBrowser(for: .bonjourWithTXTRecord(type: SyncNet.service, domain: nil), using: bonjourParams())
             b.browseResultsChangedHandler = { [weak self] results, _ in self?.tryResults(results) }
@@ -609,6 +665,7 @@ final class SyncPeer {
             self.candidates[tag] = nil
             if self.wire != nil || !self.running { w.close(); return }
             self.wire = w
+            self.attempts = 0
             self.retry?.cancel()
             self.candidates.values.forEach { $0.close() }
             self.candidates = [:]
@@ -623,6 +680,7 @@ final class SyncPeer {
                 let p = self.pending; self.pending = [:]
                 p.values.forEach { $0(nil) }
                 if self.running { self.scheduleRetry() }
+                self.statusChanged()
             }
         }
         w.start()
@@ -749,7 +807,9 @@ final class SyncPeer {
                 w?.close()
                 self.toast("paired with \(self.state.macName ?? "your Mac")", 2.2)
                 self.wire?.close()
+                self.attempts = 0
                 self.connect()
+                self.statusChanged()
             }
             w.onClose = { [weak self, weak w] in
                 guard let self = self else { return }
@@ -779,6 +839,7 @@ final class SyncPeer {
         if syncing { again = true; return }
         syncing = true
         again = false
+        statusChanged()
         flush { [weak self] in
             guard let self = self else { return }
             self.request(hello ? ["op": "hello", "name": self.name] : ["op": "manifest"]) { m in
@@ -869,10 +930,12 @@ final class SyncPeer {
     }
 
     private func finish(aborted: Bool) {
+        if !aborted { state.lastSync = Date().timeIntervalSince1970 * 1000 }
         saveJSON(state, to: stateURL)
         let ids = touched
         touched = []
         syncing = false
+        statusChanged()
         if !ids.isEmpty { changed(ids) }
         if again && !aborted && wire != nil { requestSync() } else { onIdle?() }
     }

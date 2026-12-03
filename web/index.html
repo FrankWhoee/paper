@@ -153,6 +153,24 @@
   #list .d { flex: none; font-size: 0.85em; color: var(--dim); }
   #list li.sel .d { color: var(--faint); }
   #list li.empty { color: var(--dim); }
+  #lib { padding-bottom: 14vh; }
+  #syncst {
+    position: fixed;
+    left: 0; right: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 2vh 22px 5vh;
+    background: var(--bg);
+    text-align: center;
+    font-size: 13px;
+    color: var(--faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    transition: opacity 0.6s ease;
+  }
+  #syncst:empty, body.toasting #syncst { opacity: 0; }
 
   #toast {
     position: fixed;
@@ -195,6 +213,7 @@
       margin: 0 max(22px, env(safe-area-inset-right)) 0 max(22px, env(safe-area-inset-left));
     }
     #toast { bottom: max(5vh, env(safe-area-inset-bottom)); max-width: calc(100vw - 44px); white-space: pre-wrap; }
+    #syncst { padding-bottom: max(5vh, env(safe-area-inset-bottom)); }
   }
 
   /* Scroll position: a faint hairline on the right edge, shown only while scrolling. */
@@ -225,6 +244,7 @@
   <section id="lib" class="page" hidden>
     <input id="q" type="text" placeholder="find or start…" spellcheck="false" autocomplete="off" aria-label="Find a document">
     <ul id="list"></ul>
+    <p id="syncst"></p>
   </section>
   <section id="pair" class="page" hidden>
     <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="pairing code" spellcheck="false" aria-label="Pairing code">
@@ -280,6 +300,7 @@
     trash: id => native.postMessage({ op: 'trash', id }),
     getPref: k => native.postMessage({ op: 'getPref', key: k }),
     setPref: (k, v) => native.postMessage({ op: 'setPref', key: k, value: String(v) }),
+    syncStatus: () => native.postMessage({ op: 'syncStatus' }),
   } : localApi;
 
   // ================= toast =================
@@ -287,8 +308,9 @@
   function toast(msg, ms = 1600) {
     toastEl.textContent = msg;
     toastEl.classList.add('show');
+    document.body.classList.add('toasting');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+    toastTimer = setTimeout(() => { toastEl.classList.remove('show'); document.body.classList.remove('toasting'); }, ms);
   }
   window.paperToast = toast;
 
@@ -675,6 +697,8 @@
     q.value = '';
     sel = Math.max(0, all.findIndex(d => d.id === curId));
     filterLib(false);
+    drawSync();
+    if (native) api.syncStatus().then(s => { syncStatus = s; drawSync(); }).catch(() => {});
     window.scrollTo(0, 0);
     if (!touch) q.focus(); else if (document.activeElement) document.activeElement.blur();
   }
@@ -782,6 +806,33 @@
     ed.setSelectionRange(Math.min(a, text.length), Math.min(b, text.length));
     if (view === 'edit') { render(false); window.scrollTo(0, y); }
   };
+
+  // Sync status, shown faintly at the foot of the documents list.
+  let syncStatus = null;
+  function ago(t) {
+    const s = (Date.now() - t) / 1000;
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    const d = fmtDate(t);
+    return /:/.test(d) ? 'at ' + d : 'on ' + d;
+  }
+  function syncText(s) {
+    if (!s) return '';
+    if (s.role === 'mac') {
+      if (!s.devices.length) return 'not syncing · File → Pair iPhone… to add a phone';
+      return s.devices.map(d => d.connected ? `synced with ${d.name}` : `${d.name} last synced ${ago(d.last)}`).join('   ·   ');
+    }
+    if (!s.paired) return 'not paired · on your Mac, choose File → Pair iPhone…';
+    const last = s.last ? ` · last synced ${ago(s.last)}` : '';
+    switch (s.state) {
+      case 'syncing': case 'connected': return `synced with ${s.mac}`;
+      case 'connecting': return `looking for ${s.mac}…` + last;
+      default: return `can’t reach ${s.mac}` + last;
+    }
+  }
+  function drawSync() { $('syncst').textContent = syncText(syncStatus); }
+  window.paperSync = s => { syncStatus = s; if (view === 'lib') drawSync(); };
+  setInterval(() => { if (view === 'lib') drawSync(); }, 20000);   // keep "N min ago" current
 
   // Pairing: the iPhone asks for the code the Mac shows.
   const pairEl = $('pair'), codeEl = $('code');

@@ -44,7 +44,13 @@ step("start hub, seed docs") {
 step("pair p1", wait: 4) { code = hub.startPairing(); p1.start() }
 step("check p1 paired", wait: 0.2) { check("p1 paired", p1.isPaired); check("p1 connected", p1.isConnected) }
 step("pair p2", wait: 4) { code = hub.startPairing(); p2.start() }
-step("check initial sync", wait: 0.2) { check("p2 paired", p2.isPaired); same("initial merge"); check("3 docs", hubStore.ids().count == 3) }
+step("check initial sync", wait: 0.2) {
+    check("p2 paired", p2.isPaired); same("initial merge"); check("3 docs", hubStore.ids().count == 3)
+    let ps = p1.status()
+    check("p1 status connected", ps["state"] as? String == "connected" && ps["last"] is Double && ps["paired"] as? Bool == true)
+    let devs = hub.status()["devices"] as? [[String: Any]] ?? []
+    check("hub lists 2 devices, connected", devs.count == 2 && devs.allSatisfy { $0["connected"] as? Bool == true })
+}
 step("edit on p1 propagates") { try! s1.write("2026-01-01-000000", "# Mac doc\n\nEdited on p1."); p1.localChanged() }
 step("check edit", wait: 0.2) { same("edit from p1"); check("hub got edit", hubStore.read("2026-01-01-000000")!.contains("Edited on p1")); check("hub editor told", hubChanged.contains("2026-01-01-000000")) }
 step("edit on mac propagates") { try! hubStore.write("2026-01-03-000000", "Phone two note, edited on Mac."); hub.localChanged() }
@@ -55,6 +61,7 @@ step("delete on p2") { s2.trash("2026-01-03-000000"); p2.localChanged() }
 step("check p2 delete", wait: 0.2) { same("delete from p2"); check("gone on mac", hubStore.read("2026-01-03-000000") == nil) }
 step("p2 offline; both edit same doc", wait: 0.5) {
     p2.stop()
+    check("p2 status stopped", p2.status()["state"] as? String == "stopped")
     try! s2.write("2026-01-01-000000", "# Mac doc\n\nOffline edit on p2.")
     try! hubStore.write("2026-01-01-000000", "# Mac doc\n\nConcurrent edit on Mac."); hub.localChanged()
 }

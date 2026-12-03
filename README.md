@@ -65,6 +65,10 @@ peer-to-peer Wi-Fi when there's no shared network). From farther away, put the
 Mac's address on a network you share, such as its ZeroTier IP, in
 **Settings → Paper → Mac address**.
 
+The bottom of the documents list says how sync is doing: on the phone, whether
+it's connected to the Mac or when it last synced; on the Mac, which phones are
+connected or when each last synced.
+
 If a document was changed on both sides since the last sync, both versions are
 kept: the Mac's keeps the document and the phone's becomes a new one titled
 "… (from iPhone)". Nothing is overwritten.

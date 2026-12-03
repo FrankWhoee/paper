@@ -5,5 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/paper-synctest"
-swiftc -swift-version 5 shared/Sync.swift tests/synctest.swift -o "$OUT"
+# Top-level code is only allowed in a file named main.swift.
+mkdir -p "$OUT.src" && cp tests/synctest.swift "$OUT.src/main.swift"
+swiftc -swift-version 5 shared/Sync.swift "$OUT.src/main.swift" -o "$OUT"
 "$OUT"

@@ -56,6 +56,10 @@ final class EditorController: UIViewController, WKNavigationDelegate, WKScriptMe
         p.toast = { [weak self] msg, seconds in
             self?.js("if (window.paperToast) window.paperToast(msg, ms)", ["msg": msg, "ms": seconds * 1000])
         }
+        p.statusChanged = { [weak self, weak p] in
+            guard let p = p else { return }
+            self?.js("if (window.paperSync) window.paperSync(s)", ["s": p.status()])
+        }
         p.askCode = { [weak self] mac, reply in
             guard let web = self?.web else { reply(nil); return }
             web.callAsyncJavaScript("return window.paperAskCode ? await window.paperAskCode(name) : null",
@@ -206,6 +210,8 @@ final class EditorController: UIViewController, WKNavigationDelegate, WKScriptMe
             let ok = store.trash(id)
             if ok { peer.localChanged() }
             replyHandler(ok, nil)
+        case "syncStatus":
+            replyHandler(peer.status(), nil)
         case "getPref":
             replyHandler(UserDefaults.standard.string(forKey: "pref." + (body["key"] as? String ?? "")), nil)
         case "setPref":

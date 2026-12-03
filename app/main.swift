@@ -90,6 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             self?.js("if (window.paperExternal) window.paperExternal(ids)", ["ids": ids])
         }
         hub.toast = { [weak self] msg, seconds in self?.toast(msg, seconds) }
+        hub.statusChanged = { [weak self] in
+            guard let self = self else { return }
+            self.js("if (window.paperSync) window.paperSync(s)", ["s": self.hub.status()])
+        }
         hub.start()
         // testing only: PAPER_HOME=… PAPER_PAIR=1 starts pairing at launch and prints the code
         if paperHome != nil, ProcessInfo.processInfo.environment["PAPER_PAIR"] == "1" {
@@ -184,6 +188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             let ok = store.trash(id)
             if ok { hub?.localChanged() }
             replyHandler(ok, nil)
+        case "syncStatus":
+            replyHandler(hub?.status(), nil)
         case "getPref":
             replyHandler(prefs.string(forKey: "pref." + (body["key"] as? String ?? "")), nil)
         case "setPref":

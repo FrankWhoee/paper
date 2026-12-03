@@ -54,7 +54,8 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 - **Reconcile (on the phone):** per doc, L = local hash, R = Mac hash, B = hash at last sync (`bases` in the phone's `sync.json`). L == R: done. R == B: push (or delete) ours. L == B: pull (or delete) theirs. Both changed: a delete loses to an edit; two edits keep both, with the Mac's text keeping the id and ours saved as a new doc whose first line gets " (from iPhone)". The Mac applies `put`/`del` only if its current hash equals `base` (compare-and-swap), so a race becomes a conflict, never a lost edit.
 - **When:** the phone syncs on becoming active, 1s after each local save, and on `poke`. Going to the background it pushes once inside a background task, then disconnects. The Mac pokes phones 0.4s after its own editor saves. Each side calls `window.paperExternal(ids)` so the editor reloads a document changed elsewhere (only if it has no unsaved typing).
 - **Addresses tried by the phone:** Bonjour results whose TXT `id` matches the paired Mac, the Settings "Mac address" (`syncHost`, `host` or `host:port`), and the addresses the Mac last reported. The first TLS connection to come up wins.
-- **Tests:** `tests/run.sh` (needs local ports and Bonjour, so run it outside a sandbox) covers pairing, edits both ways, deletes, conflict copies, delete vs edit, offline edits, a wrong code and a 400k document.
+- **Status:** the documents list shows one faint line at its foot (`#syncst`, hidden while a toast shows). The page asks with the `syncStatus` bridge op when the list opens, and native pushes changes with `window.paperSync(status)`. Mac: `SyncHub.status()` lists up to 3 devices by name with connected/last-seen (`seen` in the Mac's `sync.json`). Phone: `SyncPeer.status()` gives paired, Mac name, `state` (connecting / connected / syncing / offline / stopped; "offline" once the first connection round has failed) and `lastSync` (the phone's `sync.json`).
+- **Tests:** `tests/run.sh` (needs local ports and Bonjour, so run it outside a sandbox) covers pairing, edits both ways, deletes, conflict copies, delete vs edit, offline edits, a wrong code, a 400k document and the status reports. It copies `synctest.swift` to a `main.swift` before compiling, since newer Swift allows top-level code only there.
 
 ### iOS app (`ios/`)
 
@@ -76,7 +77,7 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 
 | Key | Action |
 |---|---|
-| ⌘O | document list (type to filter titles, ↑/↓, Enter opens; Enter on a non-matching query creates a document titled with it; Esc goes back) |
+| ⌘O | document list (type to filter titles, ↑/↓, Enter opens; Enter on a non-matching query creates a document titled with it; Esc goes back), with the sync status in faint text at the bottom |
 | ⌘N | new document |
 | ⌘. | toggle focus mode (persisted) |
 | ⌘E | toggle rendered Markdown view, opened at the place being read: the caret's line if it's on screen, else the line a third of the way down (rendered blocks carry `data-l`, their source line). Esc, or typing any character, returns to editing: to exactly where you were, or, if you scrolled the rendered view, to the text that was a third of the way down it |
