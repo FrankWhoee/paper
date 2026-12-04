@@ -132,6 +132,9 @@ final class EditorController: UIViewController, WKNavigationDelegate, WKScriptMe
 
     func activate() {
         active = true
+        // Light, dark or the system's, from Settings → Paper; the page follows the window.
+        let look = UserDefaults.standard.string(forKey: "pref.appearance")
+        view.window?.overrideUserInterfaceStyle = look == "light" ? .light : look == "dark" ? .dark : .unspecified
         guard loaded else { return }   // didFinish calls this again
         endBackground()
         peer.onIdle = nil

@@ -38,7 +38,7 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 ### Storage
 
 - Documents are plain `.md` files in `~/Documents/Paper/`. The id is the filename stem (`YYYY-MM-DD-HHMMSS`, set at creation and never renamed). Titles are derived from the first non-empty line (a leading `#`, `>` or `-` is stripped).
-- JS talks to Swift through `window.webkit.messageHandlers.paper.postMessage({op, ...})`, which returns a Promise (`WKScriptMessageHandlerWithReply`). Ops: `list`, `read`, `write`, `trash`, `getPref`, `setPref`. Prefs live in `UserDefaults` under `pref.<key>`; the current keys are `last` (the last open doc id), `focus`, and `font` (`mono` or `serif`).
+- JS talks to Swift through `window.webkit.messageHandlers.paper.postMessage({op, ...})`, which returns a Promise (`WKScriptMessageHandlerWithReply`). Ops: `list`, `read`, `write`, `trash`, `getPref`, `setPref`. Prefs live in `UserDefaults` under `pref.<key>`; the current keys are `last` (the last open doc id), `focus`, `font` (`mono` or `serif`) and `appearance` (`system`, `light` or `dark`). Appearance is applied natively (`NSApp.appearance` on the Mac, the window's `overrideUserInterfaceStyle` on the iPhone) and the page's `prefers-color-scheme` CSS follows it.
 - When `index.html` is opened in a plain browser (no bridge), it falls back to `localStorage` with the same API. This is handy for quick UI iteration: just open the file in a browser.
 - Autosave runs 500ms after typing stops, and also on window blur, before unload, and on quit (`applicationShouldTerminate` awaits `window.paperFlush()` through `callAsyncJavaScript`).
 - If you leave a document while it's empty, it is trashed. In the app, a trashed document goes to the macOS Trash.

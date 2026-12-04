@@ -2,7 +2,7 @@
 
 A minimalist writing app for macOS and iPhone. Just your text and a cursor.
 
-- Monospace (or Times New Roman: View menu on the Mac, Settings → Paper on the phone), spacious, nothing on screen but the words
+- Monospace (or Times New Roman: View menu on the Mac, Settings → Paper on the phone), spacious, nothing on screen but the words. Light or dark follows the system unless you pick one (View → Appearance on the Mac, Settings → Paper on the phone)
 - Write in Markdown; it stays plain text until you ask to see it rendered
 - Focus mode fades everything except the sentence you're writing
 - Every document is a plain `.md` file in `~/Documents/Paper`

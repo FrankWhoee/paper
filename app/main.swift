@@ -139,6 +139,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         js("if (window.paperSetFont) window.paperSetFont(f)", ["f": serif ? "serif" : "mono"])
     }
 
+    /// View → Appearance: follow the system, or stay light or dark. The page
+    /// and window colours follow NSApp.appearance on their own.
+    var appearanceMenu: NSMenu?
+
+    @objc func setAppearance(_ sender: NSMenuItem) {
+        prefs.set(sender.representedObject as? String, forKey: "pref.appearance")
+        applyAppearance()
+    }
+
+    func applyAppearance() {
+        let value = prefs.string(forKey: "pref.appearance") ?? "system"
+        NSApp.appearance = value == "light" ? NSAppearance(named: .aqua)
+            : value == "dark" ? NSAppearance(named: .darkAqua) : nil
+        appearanceMenu?.items.forEach { $0.state = ($0.representedObject as? String) == value ? .on : .off }
+    }
+
     // Save before quitting.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if flushed || web == nil { return .terminateNow }
@@ -257,6 +273,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let serif = viewMenu.addItem(withTitle: "Times New Roman", action: #selector(toggleSerif(_:)), keyEquivalent: "")
         serif.target = self
         serif.state = prefs.string(forKey: "pref.font") == "serif" ? .on : .off
+        let looks = NSMenu(title: "Appearance")
+        for (title, value) in [("System", "system"), ("Light", "light"), ("Dark", "dark")] {
+            let item = looks.addItem(withTitle: title, action: #selector(setAppearance(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+        }
+        viewMenu.addItem(withTitle: "Appearance", action: nil, keyEquivalent: "").submenu = looks
+        appearanceMenu = looks
+        applyAppearance()
         viewMenu.addItem(.separator())
         let fs = viewMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         fs.keyEquivalentModifierMask = [.command, .control]
