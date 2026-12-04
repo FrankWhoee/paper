@@ -709,7 +709,7 @@ final class SyncPeer {
         probeWork?.cancel()
         guard running, !isPaired else { return }
         if !asking, pairWires.isEmpty, let port = NWEndpoint.Port(rawValue: SyncNet.pairPort) {
-            for (host, _) in hostCandidates() {
+            for host in candidateHosts() {
                 let ep = NWEndpoint.hostPort(host: NWEndpoint.Host(host), port: port)
                 let c = NWConnection(to: ep, using: .tcp)
                 c.stateUpdateHandler = { [weak self, weak c] s in
@@ -760,23 +760,36 @@ final class SyncPeer {
         if case let .service(name, _, _, _) = r.endpoint { macName = name }
         var eps = [r.endpoint]
         if case let .bonjour(txt) = r.metadata, let p = txt["port"].flatMap(UInt16.init), let port = NWEndpoint.Port(rawValue: p) {
-            for (host, _) in hostCandidates() { eps.append(.hostPort(host: NWEndpoint.Host(host), port: port)) }
+            for host in candidateHosts() { eps.append(.hostPort(host: NWEndpoint.Host(host), port: port)) }
         }
         ask(macName: macName, endpoints: eps)
     }
 
     /// Addresses to try besides Bonjour: the one from Settings, then those
-    /// the Mac reported (LAN, ZeroTier, …). "host" or "host:port".
+    /// the Mac reported (LAN, ZeroTier, …), each "host" or "host:port". A bare
+    /// host gets the port the Mac last reported and the standard one: the Mac
+    /// uses another port only while the standard one is taken.
     private func hostCandidates() -> [(String, UInt16)] {
         var hosts: [String] = []
         if let h = manualHost()?.trimmingCharacters(in: .whitespaces), !h.isEmpty { hosts.append(h) }
         hosts += state.addrs
-        return hosts.map { h in
+        var out: [(String, UInt16)] = []
+        func add(_ h: String, _ p: UInt16) { if !out.contains(where: { $0 == (h, p) }) { out.append((h, p)) } }
+        for h in hosts {
             if let i = h.lastIndex(of: ":"), !h.contains("::"), let p = UInt16(h[h.index(after: i)...]) {
-                return (String(h[..<i]), p)
+                add(String(h[..<i]), p)
+            } else {
+                add(h, state.port)
+                add(h, SyncNet.port)
             }
-            return (h, state.port)
         }
+        return out
+    }
+
+    /// The hosts alone, once each (for pairing, which has its own port).
+    private func candidateHosts() -> [String] {
+        var seen = Set<String>()
+        return hostCandidates().map(\.0).filter { seen.insert($0).inserted }
     }
 
     /// Tries each endpoint with the code-derived key; the first to complete
