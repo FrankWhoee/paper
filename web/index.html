@@ -819,7 +819,7 @@
   function syncText(s) {
     if (!s) return '';
     if (s.role === 'mac') {
-      if (!s.devices.length) return 'not syncing · File → Pair iPhone… to add a phone';
+      if (!s.devices.length) return 'no phone has synced yet · to add one, File → Pair iPhone…';
       return s.devices.map(d => d.connected ? `synced with ${d.name}` : `${d.name} last synced ${ago(d.last)}`).join('   ·   ');
     }
     if (!s.paired) return 'not paired · on your Mac, choose File → Pair iPhone…';

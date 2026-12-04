@@ -71,7 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     // MARK: Sync
 
     func js(_ call: String, _ args: [String: Any]) {
-        web.callAsyncJavaScript(call, arguments: args, in: nil, in: .page, completionHandler: nil)
+        web.callAsyncJavaScript(call, arguments: args, in: nil, in: .page) { result in
+            if case let .failure(e) = result { syncDebug?("js failed: \(e)") }
+        }
     }
 
     func toast(_ msg: String, _ seconds: Double) {
@@ -92,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         hub.toast = { [weak self] msg, seconds in self?.toast(msg, seconds) }
         hub.statusChanged = { [weak self] in
             guard let self = self else { return }
+            syncDebug?("status \(self.hub.status())")
             self.js("if (window.paperSync) window.paperSync(s)", ["s": self.hub.status()])
         }
         hub.start()
