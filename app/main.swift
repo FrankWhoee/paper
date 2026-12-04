@@ -131,6 +131,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         NSApp.terminate(nil)
     }
 
+    /// View → Times New Roman: switch the editor between monospace and serif.
+    @objc func toggleSerif(_ sender: NSMenuItem) {
+        let serif = prefs.string(forKey: "pref.font") != "serif"
+        prefs.set(serif ? "serif" : "mono", forKey: "pref.font")
+        sender.state = serif ? .on : .off
+        js("if (window.paperSetFont) window.paperSetFont(f)", ["f": serif ? "serif" : "mono"])
+    }
+
     // Save before quitting.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if flushed || web == nil { return .terminateNow }
@@ -246,6 +254,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
 
         let viewMenu = NSMenu(title: "View")
+        let serif = viewMenu.addItem(withTitle: "Times New Roman", action: #selector(toggleSerif(_:)), keyEquivalent: "")
+        serif.target = self
+        serif.state = prefs.string(forKey: "pref.font") == "serif" ? .on : .off
+        viewMenu.addItem(.separator())
         let fs = viewMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         fs.keyEquivalentModifierMask = [.command, .control]
         main.addItem(withTitle: "View", action: nil, keyEquivalent: "").submenu = viewMenu

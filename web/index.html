@@ -43,6 +43,9 @@
     line-height: 1.8;
     -webkit-font-smoothing: antialiased;
   }
+  /* The serif option (View → Times New Roman on the Mac, Settings → Paper on
+     the phone). Times reads smaller than a monospace face at the same size. */
+  body.serif { --font: "Times New Roman", Times, serif; font-size: 20px; }
   body.typing, body.typing * { cursor: none !important; }
   [hidden] { display: none !important; }
 
@@ -207,6 +210,7 @@
   /* ---------- phones ---------- */
   @media (max-width: 700px) {
     body { font-size: 16px; } /* 16px or more, or iOS zooms in on focus */
+    body.serif { font-size: 19px; }
     .page {
       width: auto;
       min-width: 0;
@@ -675,6 +679,16 @@
     if (view === 'edit') render();
   }
 
+  // The native apps call this when the font setting changes.
+  function setFont(name) {
+    const serif = name === 'serif';
+    if (serif === document.body.classList.contains('serif')) return;
+    document.body.classList.toggle('serif', serif);
+    resetMirror();   // line heights and wrapping change with the font
+    if (view === 'edit') render(false);
+  }
+  window.paperSetFont = name => booted.then(() => setFont(name));
+
   // ---------- library ----------
   let all = [], shown = [], sel = 0, armedDelete = null;
 
@@ -1106,6 +1120,7 @@
   // ================= boot =================
   (async () => {
     try { setFocus((await api.getPref('focus')) === '1', false); } catch {}
+    try { document.body.classList.toggle('serif', (await api.getPref('font')) === 'serif'); } catch {}
     let last = null;
     try { last = await api.getPref('last'); } catch {}
     let text = null;

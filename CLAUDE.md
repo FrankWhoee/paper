@@ -14,7 +14,7 @@ Repo: `git@github.com:FrankWhoee/paper.git`, branch `main`. `build/` is gitignor
 
 - Spacious, minimal interface: just the text and a cursor.
 - Accepts Markdown but **does not render it while writing**; rendering happens only on request (⌘E).
-- Monospace font.
+- Monospace font, with Times New Roman as an option (Mac: View → Times New Roman; iPhone: Settings → Paper → Font). `body.serif` swaps `--font` and bumps the size; the native side calls `window.paperSetFont(name)`, and the iPhone re-applies its Settings value on every activation.
 - Focus mode: highlights the current sentence and fades all other text.
 - Performant.
 - Save and write multiple articles/essays; browse them easily but simply.
@@ -38,7 +38,7 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 ### Storage
 
 - Documents are plain `.md` files in `~/Documents/Paper/`. The id is the filename stem (`YYYY-MM-DD-HHMMSS`, set at creation and never renamed). Titles are derived from the first non-empty line (a leading `#`, `>` or `-` is stripped).
-- JS talks to Swift through `window.webkit.messageHandlers.paper.postMessage({op, ...})`, which returns a Promise (`WKScriptMessageHandlerWithReply`). Ops: `list`, `read`, `write`, `trash`, `getPref`, `setPref`. Prefs live in `UserDefaults` under `pref.<key>`; the current keys are `last` (the last open doc id) and `focus`.
+- JS talks to Swift through `window.webkit.messageHandlers.paper.postMessage({op, ...})`, which returns a Promise (`WKScriptMessageHandlerWithReply`). Ops: `list`, `read`, `write`, `trash`, `getPref`, `setPref`. Prefs live in `UserDefaults` under `pref.<key>`; the current keys are `last` (the last open doc id), `focus`, and `font` (`mono` or `serif`).
 - When `index.html` is opened in a plain browser (no bridge), it falls back to `localStorage` with the same API. This is handy for quick UI iteration: just open the file in a browser.
 - Autosave runs 500ms after typing stops, and also on window blur, before unload, and on quit (`applicationShouldTerminate` awaits `window.paperFlush()` through `callAsyncJavaScript`).
 - If you leave a document while it's empty, it is trashed. In the app, a trashed document goes to the macOS Trash.
