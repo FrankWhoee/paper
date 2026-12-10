@@ -56,7 +56,9 @@ jobs:
           cp build/paper desktop/linux/install.sh desktop/linux/paper.desktop dist/paper/
           tar -C dist -czf paper-linux-${{ matrix.arch }}.tar.gz paper
       - uses: actions/upload-artifact@v4
-        with: { name: Paper-linux-${{ matrix.arch }}, path: paper-linux-${{ matrix.arch }}.tar.gz }
+        with:
+          name: Paper-linux-${{ matrix.arch }}
+          path: paper-linux-${{ matrix.arch }}.tar.gz
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -66,4 +68,5 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
       - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Paper $GITHUB_REF_NAME" --generate-notes
-        env: { GH_TOKEN: '${{ github.token }}' }
+        env:
+          GH_TOKEN: ${{ github.token }}
