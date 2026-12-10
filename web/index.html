@@ -189,6 +189,43 @@
   }
   #toast.show { opacity: 1; }
 
+  /* ---------- find (⌘F) ---------- */
+  #hit {
+    position: absolute;
+    left: 0; top: 0;
+    pointer-events: none;
+    border-radius: 2px;
+    background: var(--sel);
+    box-shadow: 0 0 0 2px var(--sel);
+  }
+  #find {
+    position: fixed;
+    left: 0; right: 0;
+    bottom: 0;
+    padding: 2vh 22px 5vh;
+    background: var(--bg);
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    gap: 2ch;
+    font-size: 13px;
+    color: var(--faint);
+  }
+  #find[hidden] { display: none; }
+  #fq {
+    width: 28ch;
+    font: inherit;
+    color: var(--fg);
+    background: transparent;
+    border: 0;
+    outline: none;
+    padding: 0;
+    text-align: center;
+    caret-color: var(--fg);
+  }
+  #fq::placeholder { color: var(--dim); }
+  body.finding #toast { bottom: calc(5vh + 2.4em); }
+
   /* ---------- pairing (iPhone) ---------- */
   #pair { padding-top: 30vh; }
   #code {
@@ -217,7 +254,8 @@
       margin: 0 max(22px, env(safe-area-inset-right)) 0 max(22px, env(safe-area-inset-left));
     }
     #toast { bottom: max(5vh, env(safe-area-inset-bottom)); max-width: calc(100vw - 44px); white-space: pre-wrap; }
-    #syncst { padding-bottom: max(5vh, env(safe-area-inset-bottom)); }
+    #syncst, #find { padding-bottom: max(5vh, env(safe-area-inset-bottom)); }
+    #fq { font-size: 16px; }
   }
 
   /* Scroll position: a faint hairline on the right edge, shown only while scrolling. */
@@ -242,6 +280,7 @@
       <div id="mirror" aria-hidden="true"></div>
       <textarea id="ed" spellcheck="false" autocomplete="off" aria-label="Writing area"></textarea>
       <div id="cursor" aria-hidden="true"></div>
+      <div id="hit" aria-hidden="true" hidden></div>
     </div>
   </main>
   <article id="preview" class="page" hidden></article>
@@ -254,6 +293,7 @@
     <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="pairing code" spellcheck="false" aria-label="Pairing code">
     <p id="pairnote"></p>
   </section>
+  <div id="find" hidden><input id="fq" type="text" placeholder="find…" spellcheck="false" autocomplete="off" aria-label="Find in document"><span id="fn"></span></div>
   <div id="toast"></div>
   <div id="rail" aria-hidden="true"></div>
 
@@ -1005,12 +1045,107 @@
     `${MOD}.   focus mode`,
     `${MOD}E   render markdown`,
     `${MOD}I   word count and stats`,
+    `${MOD}F   find`,
     `${MOD}S   save now`,
   ].join('\n');
+
+  // ================= find (⌘F) =================
+  // A faint field at the foot of the window. Matches are case-insensitive;
+  // Enter / ⌘G go to the next, ⇧Enter / ⇧⌘G to the previous. Esc (or Enter
+  // with nothing typed) goes back to the text with the match selected.
+  const findEl = $('find'), fq = $('fq'), fn = $('fn'), hit = $('hit');
+  let hits = [], hitAt = -1;
+
+  function findAll() {
+    const needle = fq.value.toLowerCase();
+    hits = [];
+    if (!needle) return;
+    const hay = ed.value.toLowerCase();
+    for (let i = hay.indexOf(needle); i !== -1 && hits.length < 10000; i = hay.indexOf(needle, i + needle.length)) hits.push(i);
+  }
+
+  function drawHit(scroll) {
+    hit.hidden = true;
+    fn.textContent = !fq.value ? '' : hits.length ? `${hitAt + 1} of ${hits.length}` : 'not found';
+    if (hitAt < 0 || view !== 'edit') return;
+    const a = hits[hitAt], b = a + fq.value.length;
+    ed.setSelectionRange(a, b);
+    render(false);   // lights the match's sentence in focus mode
+    // the box covers the match's first visual line (a match rarely wraps)
+    const [li, start] = lineOf(ed.value, a);
+    const walk = document.createTreeWalker(els[li], NodeFilter.SHOW_TEXT);
+    let n, i = a - start, j = Math.min(b, start + lines[li].length) - start;
+    const range = document.createRange();
+    let set = false;
+    for (let off = 0; (n = walk.nextNode()); off += n.length) {
+      if (!set && i < off + n.length) { range.setStart(n, i - off); set = true; }
+      if (set && j <= off + n.length) { range.setEnd(n, j - off); break; }
+    }
+    if (!set) return;
+    const r = range.getClientRects()[0], mr = mirror.getBoundingClientRect();
+    if (!r) return;
+    Object.assign(hit.style, { width: r.width + 'px', height: r.height + 'px', transform: `translate(${r.left - mr.left}px, ${r.top - mr.top}px)` });
+    hit.hidden = false;
+    if (scroll) {
+      const vh = window.innerHeight - findEl.offsetHeight;
+      if (r.top < vh * 0.12 || r.bottom > vh * 0.88) window.scrollBy(0, r.top - vh * 0.4);
+    }
+  }
+
+  function findFrom(pos) {
+    findAll();
+    hitAt = hits.length ? Math.max(0, hits.findIndex(h => h >= pos)) : -1;
+    drawHit(true);
+  }
+
+  function stepFind(dir) {
+    if (!hits.length) return;
+    hitAt = (hitAt + dir + hits.length) % hits.length;
+    drawHit(true);
+  }
+
+  function openFind(step = 0) {
+    if (view === 'preview') togglePreview();
+    if (view !== 'edit') return;
+    const a = ed.selectionStart, b = ed.selectionEnd;
+    // a short single-line selection becomes the query
+    if (!step && b > a && b - a < 200 && !ed.value.slice(a, b).includes('\n')) fq.value = ed.value.slice(a, b);
+    findEl.hidden = false;
+    document.body.classList.add('finding');
+    fq.focus();
+    fq.select();
+    findFrom(a);
+    if (step) stepFind(step);
+  }
+
+  function closeFind() {
+    if (findEl.hidden) return;
+    findEl.hidden = true; hit.hidden = true;
+    document.body.classList.remove('finding');
+    if (view !== 'edit') return;
+    const y = window.scrollY;
+    ed.focus({ preventScroll: true });
+    if (hitAt >= 0) ed.setSelectionRange(hits[hitAt], hits[hitAt] + fq.value.length);
+    window.scrollTo(0, y);
+    render(false);
+  }
+
+  fq.addEventListener('input', () => findFrom(hitAt >= 0 ? hits[hitAt] : ed.selectionStart));
+  fq.addEventListener('keydown', e => {
+    const mod = isMac ? e.metaKey : e.ctrlKey, k = e.key.toLowerCase();
+    const done = () => { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === 'Escape' || (e.key === 'Enter' && !fq.value)) { done(); closeFind(); }
+    else if (e.key === 'Enter') { done(); stepFind(e.shiftKey ? -1 : 1); }
+    else if (mod && k === 'g') { done(); stepFind(e.shiftKey ? -1 : 1); }
+    else if (mod && k === 'f') { done(); fq.select(); }
+  });
+  fq.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== fq) closeFind(); }, 0));
+  window.addEventListener('resize', () => { if (!findEl.hidden) drawHit(false); });
 
   document.addEventListener('keydown', e => {
     if (view === 'pair') return;
     const mod = isMac ? e.metaKey : e.ctrlKey;
+    if (mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === 'g' && view === 'edit' && fq.value) { e.preventDefault(); openFind(-1); return; }
     if (mod && !e.altKey && !e.shiftKey) {
       const k = e.key.toLowerCase();
       if (k === 'o') { e.preventDefault(); view === 'lib' ? closeLib() : openLib(); return; }
@@ -1020,6 +1155,8 @@
       if (k === 's') { e.preventDefault(); flush().then(() => toast('saved', 900)); return; }
       if (k === '/') { e.preventDefault(); toast(HELP, 3500); return; }
       if (k === 'i' && view !== 'lib') { e.preventDefault(); showStats(); return; }
+      if (k === 'f' && view !== 'lib') { e.preventDefault(); openFind(); return; }
+      if (k === 'g' && view === 'edit' && fq.value) { e.preventDefault(); openFind(1); return; }
     }
     if (view === 'preview' && (e.key === 'Escape' || (!mod && e.key.length === 1))) {
       if (e.key === 'Escape') e.preventDefault();

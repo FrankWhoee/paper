@@ -82,6 +82,7 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 | ⌘. | toggle focus mode (persisted) |
 | ⌘E | toggle rendered Markdown view, opened at the place being read: the caret's line if it's on screen, else the line a third of the way down (rendered blocks carry `data-l`, their source line). Esc, or typing any character, returns to editing: to exactly where you were, or, if you scrolled the rendered view, to the text that was a third of the way down it |
 | ⌘I | word count and stats toast (words, characters, sentences, paragraphs, reading time; with a selection, its word count) |
+| ⌘F | find in the document: a faint field at the foot of the window (the only UI that isn't text; Frank asked for it). Case-insensitive, "n of m" beside it, the current match boxed (`#hit`, positioned from the mirror's text like the caret). Enter / ⌘G next, ⇧Enter / ⇧⌘G previous; Esc returns to the text with the match selected. A short selection becomes the query. ⌘G with the field closed reopens it at the next match |
 | ⌘S | flush the save now |
 | ⌘/ | shortcut hint toast |
 | ⌘⌫ | in the list: delete the selected document (press twice to confirm) |
