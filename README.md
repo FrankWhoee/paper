@@ -2,12 +2,25 @@
 
 A minimalist writing app for macOS and iPhone. Just your text and a cursor.
 
+![The editor: nothing on screen but the text](docs/screenshots/editor.png)
+
 - Monospace (or Times New Roman: View menu on the Mac, Settings → Paper on the phone), spacious, nothing on screen but the words. Light or dark follows the system unless you pick one (View → Appearance on the Mac, Settings → Paper on the phone)
 - Write in Markdown (tables included); it stays plain text until you ask to see it rendered
 - Focus mode fades everything except the sentence you're writing
 - Every document is a plain `.md` file in `~/Documents/Paper`
 - Paste or drop an image and it's saved in `~/Documents/Paper/images`, with a `![](images/…)` line; ⌘E shows it. Paths to other images on your Mac work too
 - Syncs with Paper on your iPhone directly, device to device: no server, no account
+
+## A look around
+
+| | |
+|---|---|
+| ![Focus mode in dark: only the current sentence is lit](docs/screenshots/focus.png) | ![The rendered view, with a table](docs/screenshots/preview.png) |
+| **Focus mode** (⌘.) fades everything but the sentence you're on | **⌘E** renders the Markdown, tables included |
+| ![The document list, newest first](docs/screenshots/list.png) | ![Find, with the match boxed](docs/screenshots/find.png) |
+| **⌘O** lists your documents; type to filter or start a new one | **⌘F** finds in the document, with a count of matches |
+| ![The editor in Times New Roman](docs/screenshots/serif.png) | <img src="docs/screenshots/phone.png" alt="Paper on the iPhone" width="200"> |
+| Monospace by default, or Times New Roman | The same editor on the iPhone, synced with the Mac |
 
 ## Build
 
