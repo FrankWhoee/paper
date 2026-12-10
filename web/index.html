@@ -126,6 +126,13 @@
   #preview hr { border: 0; text-align: center; margin: 2.4em 0; }
   #preview hr::after { content: "* * *"; color: var(--faint); }
   #preview img { max-width: 100%; }
+  #preview .table { overflow-x: auto; margin: 0 0 1.2em; }
+  #preview table { border-collapse: collapse; font-size: 0.92em; line-height: 1.5; }
+  #preview th, #preview td { padding: 0.35em 1.2em 0.35em 0; vertical-align: top; text-align: left; }
+  #preview th:last-child, #preview td:last-child { padding-right: 0; }
+  #preview th { font-weight: 700; border-bottom: 1px solid var(--faint); }
+  #preview td { border-bottom: 1px solid var(--dim); }
+  #preview tr:last-child td { border-bottom: 0; }
 
   /* ---------- library ---------- */
   #lib { padding-top: 16vh; }
@@ -967,6 +974,27 @@
     ul: /^\s*[-*+]\s+/,
     ol: /^\s*\d+[.)]\s+/,
   };
+  // Tables (GitHub style): a header row, a delimiter row such as |---|:--:|,
+  // then rows until a blank line or a line with no |. \| is a literal pipe,
+  // and pipes inside `code` don't split cells.
+  const TABLE_DELIM = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  function splitRow(l) {
+    const cells = [];
+    let cur = '', code = false;
+    for (let i = 0; i < l.length; i++) {
+      const c = l[i];
+      if (c === '\\' && l[i + 1] === '|') { cur += '|'; i++; }
+      else if (c === '`') { code = !code; cur += c; }
+      else if (c === '|' && !code) { cells.push(cur); cur = ''; }
+      else cur += c;
+    }
+    cells.push(cur);
+    if (/^\s*\|/.test(l)) cells.shift();
+    if (/\|\s*$/.test(l) && !/\\\|\s*$/.test(l) && cells.length > 1) cells.pop();
+    return cells.map(c => c.trim());
+  }
+  const isTable = (L, i) => i + 1 < L.length && L[i].includes('|') && L[i + 1].includes('|') && TABLE_DELIM.test(L[i + 1]) &&
+    splitRow(L[i]).length === splitRow(L[i + 1]).length;
   const startsBlock = l => RE.fence.test(l) || RE.heading.test(l) || RE.hr.test(l) || RE.quote.test(l) || RE.ul.test(l) || RE.ol.test(l);
 
   // Each top-level block carries data-l, the source line it starts on, so the
@@ -1003,9 +1031,21 @@
           const task = it.match(/^\[([ xX])\]\s+/);
           return '<li>' + (task ? (task[1] === ' ' ? '☐ ' : '☑ ') + inline(it.slice(task[0].length)) : inline(it)) + '</li>';
         }).join('') + `</${tag}>`;
+      } else if (isTable(L, i)) {
+        const head = splitRow(L[i]), n = head.length;
+        const align = splitRow(L[i + 1]).map(d => {
+          const a = d.startsWith(':'), b = d.endsWith(':');
+          return a && b ? 'center' : b ? 'right' : a ? 'left' : '';
+        });
+        const cell = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${inline(c)}</${tag}>`;
+        const row = (tag, cells) => '<tr>' + Array.from({ length: n }, (_, k) => cell(tag, cells[k] || '', k)).join('') + '</tr>';
+        let body = '';
+        i += 2;
+        while (i < L.length && L[i].trim() && L[i].includes('|')) body += row('td', splitRow(L[i++]));
+        out += `<div class="table"${at}><table><thead>${row('th', head)}</thead>${body ? '<tbody>' + body + '</tbody>' : ''}</table></div>`;
       } else {
         const buf = [];
-        while (i < L.length && L[i].trim() && !startsBlock(L[i])) buf.push(L[i++]);
+        while (i < L.length && L[i].trim() && !startsBlock(L[i]) && !(buf.length && isTable(L, i))) buf.push(L[i++]);
         out += `<p${at}>` + inline(buf.join('\n')) + '</p>';
       }
     }
