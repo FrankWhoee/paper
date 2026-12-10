@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Paper
+Comment=A minimalist writing app
+Exec=paper
+Icon=accessories-text-editor
+Terminal=false
+Categories=Office;TextEditor;
+StartupWMClass=paper

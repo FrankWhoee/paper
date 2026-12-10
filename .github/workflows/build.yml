@@ -1,0 +1,69 @@
+# Builds Paper for macOS, Windows and Linux on every push. Pushing a tag like
+# v1.0 also publishes the builds as a GitHub release, which the README's
+# download links point at.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh --universal
+      - run: cd build && ditto -c -k --keepParent Paper.app Paper-mac.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: Paper-mac, path: build/Paper-mac.zip }
+
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
+      - run: gcc --version
+      - run: desktop/build.sh
+      - run: mv build/Paper.exe build/Paper-windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: Paper-windows, path: build/Paper-windows-x64.exe }
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, arch: x86_64 }
+          - { runner: ubuntu-22.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
+      # Built on 22.04 (an older glibc) against WebKitGTK 4.1, so it runs on
+      # Ubuntu 22.04+, Debian 12+, Fedora and other current distributions.
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - run: desktop/build.sh
+      - run: |
+          mkdir -p dist/paper
+          cp build/paper desktop/linux/install.sh desktop/linux/paper.desktop dist/paper/
+          tar -C dist -czf paper-linux-${{ matrix.arch }}.tar.gz paper
+      - uses: actions/upload-artifact@v4
+        with: { name: Paper-linux-${{ matrix.arch }}, path: paper-linux-${{ matrix.arch }}.tar.gz }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Paper $GITHUB_REF_NAME" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }

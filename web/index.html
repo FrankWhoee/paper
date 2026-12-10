@@ -320,9 +320,10 @@
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   // ================= storage =================
-  // In the Mac app, documents are .md files in ~/Documents/Paper (via the native bridge).
-  // Opened in a plain browser, it falls back to localStorage.
-  const native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.paper;
+  // In the apps, documents are .md files in ~/Documents/Paper (via the native bridge:
+  // WebKit's message handler on the Mac and iPhone, window.paperBridge from the
+  // Windows/Linux shell). Opened in a plain browser, it falls back to localStorage.
+  const native = window.paperBridge || (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.paper);
   const ls = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -989,13 +990,14 @@
   const safeUrl = u => (/^\s*(javascript|vbscript|data):/i.test(u) && !/^data:image\//i.test(u) ? '#' : u).replace(/"/g, '&quot;');
   // Images with a web or data: URL load as they are. Any other path is a file:
   // relative to the documents folder (images/… for ones added in Paper) or,
-  // on the Mac, absolute; the app serves those through paper-img://.
+  // on the desktop, absolute; the app serves those through paper-img:// (or
+  // the Windows/Linux shell's local server, window.paperImgBase).
   function imgSrc(u) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(u) && !/^file:/i.test(u)) return safeUrl(u);
     let p = u.replace(/&amp;/g, '&').replace(/^file:\/\//i, '');
     try { p = decodeURIComponent(p); } catch {}
     if (!native) return safeUrl(ls.get('paper.img.' + p) || u);
-    return 'paper-img://f/' + encodeURIComponent(p);
+    return (window.paperImgBase || 'paper-img://f/') + encodeURIComponent(p);
   }
 
   function inline(src) {
