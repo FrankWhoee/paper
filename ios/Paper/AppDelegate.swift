@@ -146,6 +146,7 @@ final class EditorController: UIViewController, WKNavigationDelegate, WKScriptMe
         peer.start()
         // The font is chosen in Settings → Paper, which can change while Paper is in the background.
         js("if (window.paperSetFont) window.paperSetFont(f)", ["f": UserDefaults.standard.string(forKey: "pref.font") ?? "mono"])
+        js("if (window.paperSetSpell) window.paperSetSpell(v)", ["v": UserDefaults.standard.string(forKey: "pref.spell") ?? "1"])
     }
 
     /// Going to the background: push the last edits, then let go of the network.

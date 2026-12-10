@@ -36,6 +36,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
 
+        // WebKit checks spelling as you type only if this is on (it's off by
+        // default outside Safari); the page turns it on and off per field with
+        // the spellcheck attribute (⌘;).
+        UserDefaults.standard.set(true, forKey: "WebContinuousSpellCheckingEnabled")
         let config = WKWebViewConfiguration()
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "paper")
         config.setURLSchemeHandler(ImageScheme(), forURLScheme: ImageScheme.scheme)

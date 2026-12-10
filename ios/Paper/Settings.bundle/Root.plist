@@ -54,6 +54,20 @@
         </dict>
         <dict>
             <key>Type</key>
+            <string>PSToggleSwitchSpecifier</string>
+            <key>Title</key>
+            <string>Spell Check</string>
+            <key>Key</key>
+            <string>pref.spell</string>
+            <key>DefaultValue</key>
+            <string>1</string>
+            <key>TrueValue</key>
+            <string>1</string>
+            <key>FalseValue</key>
+            <string>0</string>
+        </dict>
+        <dict>
+            <key>Type</key>
             <string>PSGroupSpecifier</string>
             <key>Title</key>
             <string>Sync</string>

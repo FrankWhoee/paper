@@ -28,6 +28,7 @@ Or `./build.sh` and open `build/Paper.app`.
 | ⌘.    | focus mode                             |
 | ⌘E    | render markdown (Esc or type to return)|
 | ⌘F    | find (Enter / ⌘G next, ⇧⌘G previous, Esc back to the text) |
+| ⌘;    | spell check on/off (on by default) |
 | ⌘S    | save now (it also saves as you type)   |
 | ⌘/    | show shortcuts                         |
 | ⌘⌫    | in the document list: delete (press twice; goes to Trash) |

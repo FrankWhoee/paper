@@ -290,7 +290,7 @@
   <main id="wrap" class="page">
     <div id="stack">
       <div id="mirror" aria-hidden="true"></div>
-      <textarea id="ed" spellcheck="false" autocomplete="off" aria-label="Writing area"></textarea>
+      <textarea id="ed" spellcheck="false" autocorrect="off" autocomplete="off" aria-label="Writing area"></textarea>
       <div id="cursor" aria-hidden="true"></div>
       <div id="hit" aria-hidden="true" hidden></div>
     </div>
@@ -649,6 +649,7 @@
     ed.setSelectionRange(text.length, text.length);
     render(false);
     keepCaretInView(false);
+    if (spellOn) recheck();
     api.setPref('last', id);
   }
 
@@ -748,6 +749,33 @@
     if (view === 'edit') render(false);
   }
   window.paperSetFont = name => booted.then(() => setFont(name));
+
+  // Spell check (on unless turned off): misspellings get WebKit's usual
+  // underline, drawn by the transparent textarea over the mirror. No autocorrect.
+  // WebKit checks only text typed since the field was focused, so the whole
+  // document is re-checked by focusing the field anew (on opening a document,
+  // and on turning spell check on).
+  let spellOn = false;
+  function recheck() {
+    if (!spellOn || document.activeElement !== ed) { ed.spellcheck = spellOn; return; }
+    // what makes WebKit check all of it: turning spell checking off and back on
+    // with the field focused, a frame apart
+    ed.spellcheck = false;
+    requestAnimationFrame(() => {
+      if (!spellOn || document.activeElement !== ed) { ed.spellcheck = spellOn; return; }
+      const a = ed.selectionStart, b = ed.selectionEnd, d = ed.selectionDirection, y = window.scrollY;
+      ed.spellcheck = true;
+      ed.blur(); ed.focus({ preventScroll: true });
+      ed.setSelectionRange(a, b, d); window.scrollTo(0, y);
+    });
+  }
+  function setSpell(on, announce = false) {
+    const was = spellOn;
+    spellOn = on;
+    if (on !== was) recheck();
+    if (announce) { toast(on ? 'spell check' : 'spell check off', 900); api.setPref('spell', on ? '1' : '0'); }
+  }
+  window.paperSetSpell = v => booted.then(() => setSpell(v !== '0'));
 
   // ---------- library ----------
   let all = [], shown = [], sel = 0, armedDelete = null;
@@ -1182,6 +1210,7 @@
     `${MOD}E   render markdown`,
     `${MOD}I   word count and stats`,
     `${MOD}F   find`,
+    `${MOD};   spell check on/off`,
     `${MOD}S   save now`,
   ].join('\n');
 
@@ -1287,6 +1316,7 @@
       if (k === 'o') { e.preventDefault(); view === 'lib' ? closeLib() : openLib(); return; }
       if (k === 'n') { e.preventDefault(); newDoc(); return; }
       if (k === '.') { e.preventDefault(); setFocus(!focusMode, true); return; }
+      if (k === ';') { e.preventDefault(); setSpell(!spellOn, true); return; }
       if (k === 'e') { e.preventDefault(); togglePreview(); return; }
       if (k === 's') { e.preventDefault(); flush().then(() => toast('saved', 900)); return; }
       if (k === '/') { e.preventDefault(); toast(HELP, 3500); return; }
@@ -1395,6 +1425,7 @@
   (async () => {
     try { setFocus((await api.getPref('focus')) === '1', false); } catch {}
     try { document.body.classList.toggle('serif', (await api.getPref('font')) === 'serif'); } catch {}
+    try { setSpell((await api.getPref('spell')) !== '0'); } catch {}
     let last = null;
     try { last = await api.getPref('last'); } catch {}
     let text = null;
