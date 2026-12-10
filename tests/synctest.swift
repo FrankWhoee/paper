@@ -97,6 +97,23 @@ step("phone holding another Mac's key is told to pair again", wait: 4) {
         check("p4 status rejected", p4.status()["state"] as? String == "rejected"); p4.stop()
     }
 }
+func imgs(_ s: DocStore) -> [String: Data] { var d: [String: Data] = [:]; for n in s.imageNames() { d[n] = s.readImage(n) }; return d }
+var phoneImg = "", macImg = ""
+step("image added on p1 and on the mac") {
+    phoneImg = try! s1.addImage(Data(repeating: 1, count: 300_000), name: "Beach Day.JPEG", ext: "jpeg")
+    try! s1.write("2026-01-11-000000", "Trip\n\n![](\(phoneImg))"); p1.localChanged()
+    macImg = try! hubStore.addImage(Data([0x89, 0x50, 0x4e, 0x47]), name: nil, ext: "png"); hub.localChanged()
+}
+step("check images", wait: 0.2) {
+    check("image name cleaned up", phoneImg.hasPrefix("images/beach-day-") && phoneImg.hasSuffix(".jpg"))
+    check("mac image named image-…", macImg.hasPrefix("images/image-") && macImg.hasSuffix(".png"))
+    let a = imgs(hubStore), b = imgs(s1), c = imgs(s2)
+    check("images on every device", a.count == 2 && a == b && b == c)
+    check("image served to the page", hubStore.imageFile(phoneImg)?.1 == "image/jpeg" && hubStore.imageFile(phoneImg)?.0.count == 300_000)
+    check("no reading outside the documents folder", hubStore.imageFile("../hub.json") == nil && hubStore.imageFile("images/../../x.png") == nil)
+    check("bad image names refused", hubStore.imageURL("../x.png") == nil && hubStore.imageURL("a.md") == nil)
+    same("doc with image")
+}
 step("large doc", wait: 2) { try! s1.write("2026-01-10-000000", String(repeating: "Long sentence here. ", count: 20000)); p1.localChanged() }
 step("check large", wait: 0.2) { same("400k doc") }
 DispatchQueue.main.async { run(0) }

@@ -336,6 +336,13 @@
     async trash(id) { const i = this.idx(); delete i[id]; ls.set('paper.index', JSON.stringify(i)); ls.del('paper.doc.' + id); return true; },
     async getPref(k) { return ls.get('paper.pref.' + k); },
     async setPref(k, v) { ls.set('paper.pref.' + k, String(v)); return true; },
+    async addImage(data, name, ext) {
+      const path = 'images/' + (name.replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'image') +
+        '-' + Math.random().toString(16).slice(2, 8) + '.' + ext;
+      ls.set('paper.img.' + path, `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${data}`);
+      if (!ls.get('paper.img.' + path)) throw new Error('full');
+      return path;
+    },
   };
   const api = native ? {
     list: () => native.postMessage({ op: 'list' }),
@@ -345,6 +352,7 @@
     getPref: k => native.postMessage({ op: 'getPref', key: k }),
     setPref: (k, v) => native.postMessage({ op: 'setPref', key: k, value: String(v) }),
     syncStatus: () => native.postMessage({ op: 'syncStatus' }),
+    addImage: (data, name, ext) => native.postMessage({ op: 'addImage', data, name, ext }),
   } : localApi;
 
   // ================= toast =================
@@ -838,6 +846,9 @@
   const byNewest = docs => (docs || []).sort((x, y) => y.modified - x.modified);
   window.paperExternal = async ids => {
     await booted;
+    // an image arrived from another device: retry it where it's missing
+    for (const id of ids) if (id.startsWith('images/'))
+      for (const img of preview.querySelectorAll('img')) if (img.src.endsWith(encodeURIComponent(id))) img.src = img.src;
     if (view === 'lib') {
       try { all = byNewest(await api.list()); } catch {}
       filterLib(false);
@@ -923,12 +934,22 @@
 
   // ================= markdown =================
   const safeUrl = u => (/^\s*(javascript|vbscript|data):/i.test(u) && !/^data:image\//i.test(u) ? '#' : u).replace(/"/g, '&quot;');
+  // Images with a web or data: URL load as they are. Any other path is a file:
+  // relative to the documents folder (images/… for ones added in Paper) or,
+  // on the Mac, absolute; the app serves those through paper-img://.
+  function imgSrc(u) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(u) && !/^file:/i.test(u)) return safeUrl(u);
+    let p = u.replace(/&amp;/g, '&').replace(/^file:\/\//i, '');
+    try { p = decodeURIComponent(p); } catch {}
+    if (!native) return safeUrl(ls.get('paper.img.' + p) || u);
+    return 'paper-img://f/' + encodeURIComponent(p);
+  }
 
   function inline(src) {
     const codes = [];
     let s = esc(src).replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
     s = s
-      .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, u) => `<img alt="${a.replace(/"/g, '&quot;')}" src="${safeUrl(u)}">`)
+      .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, u) => `<img alt="${a.replace(/"/g, '&quot;')}" src="${imgSrc(u)}">`)
       .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, txt, u) => `<a href="${safeUrl(u)}">${txt}</a>`)
       .replace(/(\*\*|__)(?=\S)([\s\S]+?)(?<=\S)\1/g, '<strong>$2</strong>')
       .replace(/\*(?=\S)([\s\S]+?)(?<=\S)\*/g, '<em>$1</em>')
@@ -998,6 +1019,66 @@
       ed.dispatchEvent(new Event('input'));
     }
   }
+
+
+  // ================= images =================
+  // Pasting or dropping an image copies it into images/ beside the documents
+  // and inserts ![](images/…) on a line of its own.
+  const IMG_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
+                    'image/heic': 'heic', 'image/tiff': 'tiff', 'image/bmp': 'bmp' };
+  const imageFiles = list => [...(list || [])].filter(f => IMG_EXT[f.type] || /\.(png|jpe?g|gif|webp|heic|tiff?|bmp)$/i.test(f.name));
+  const readB64 = f => new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ''));
+    r.onerror = no;
+    r.readAsDataURL(f);
+  });
+
+  async function addImages(files, at) {
+    const paths = [];
+    for (const f of files) {
+      if (f.size > 32 << 20) { toast('that image is over 32 MB'); continue; }
+      const ext = IMG_EXT[f.type] || f.name.split('.').pop().toLowerCase().replace('jpeg', 'jpg');
+      try { paths.push(await api.addImage(await readB64(f), f.name || '', ext)); } catch { toast('could not add the image'); }
+    }
+    if (!paths.length || view !== 'edit') return;
+    ed.focus({ preventScroll: true });
+    if (at != null) ed.setSelectionRange(at, at);
+    const t = ed.value, a = ed.selectionStart, b = ed.selectionEnd;
+    const gap = (c1, c2) => c1 == null ? '' : c1 !== '\n' ? '\n\n' : c2 != null && c2 !== '\n' ? '\n' : '';
+    insertText(gap(t[a - 1], t[a - 2]) + paths.map(p => `![](${p})`).join('\n\n') + gap(t[b], t[b + 1]));
+  }
+
+  // Where a drop lands: the end of the line under the pointer.
+  function lineEndAt(y) {
+    let pos = 0;
+    for (let i = 0; i < els.length; i++) {
+      pos += lines[i].length;
+      if (els[i].getBoundingClientRect().bottom >= y) return pos;
+      pos++;
+    }
+    return null;
+  }
+
+  ed.addEventListener('paste', e => {
+    const files = imageFiles(e.clipboardData && e.clipboardData.files);
+    if (!files.length) return;
+    e.preventDefault();
+    addImages(files);
+  });
+  const dragsFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  document.addEventListener('dragover', e => {
+    if (!dragsFiles(e)) return;
+    e.preventDefault();   // or WebKit opens the file in place of Paper
+    e.dataTransfer.dropEffect = view === 'edit' ? 'copy' : 'none';
+  });
+  document.addEventListener('drop', e => {
+    if (!dragsFiles(e)) return;
+    e.preventDefault();
+    if (view !== 'edit') return;
+    const files = imageFiles(e.dataTransfer.files);
+    if (files.length) addImages(files, lineEndAt(e.clientY)); else toast('only images can be dropped in');
+  });
 
   // ================= stats =================
   // Words use Intl.Segmenter where available, so CJK text counts by word

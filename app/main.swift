@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         let config = WKWebViewConfiguration()
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "paper")
+        config.setURLSchemeHandler(ImageScheme(), forURLScheme: ImageScheme.scheme)
         web = WKWebView(frame: .zero, configuration: config)
         web.setValue(false, forKey: "drawsBackground")
         web.navigationDelegate = self
@@ -215,6 +216,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             let ok = store.trash(id)
             if ok { hub?.localChanged() }
             replyHandler(ok, nil)
+        case "addImage":
+            guard let b = body["data"] as? String, let data = Data(base64Encoded: b) else { replyHandler(nil, "bad message"); return }
+            if data.count > DocStore.maxImage { replyHandler(nil, "too big"); return }
+            do {
+                let path = try store.addImage(data, name: body["name"] as? String, ext: body["ext"] as? String ?? "")
+                hub?.localChanged()
+                replyHandler(path, nil)
+            } catch {
+                replyHandler(nil, error.localizedDescription)
+            }
         case "syncStatus":
             replyHandler(hub?.status(), nil)
         case "getPref":
@@ -306,4 +317,24 @@ MainActor.assumeIsolated {
     app.delegate = delegate
     app.setActivationPolicy(.regular)
     app.run()
+}
+
+/// Serves images to the page: paper-img://f/<percent-encoded path>, where the
+/// path is relative to the documents folder (or, on the Mac, absolute).
+final class ImageScheme: NSObject, WKURLSchemeHandler {
+    static let scheme = "paper-img"
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        let url = task.request.url!
+        let prefix = Self.scheme + "://f/"
+        let s = url.absoluteString
+        guard s.hasPrefix(prefix), let (data, mime) = store.imageFile(String(s.dropFirst(prefix.count))) else {
+            task.didFailWithError(URLError(.fileDoesNotExist)); return
+        }
+        task.didReceive(URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil))
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }

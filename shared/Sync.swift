@@ -117,6 +117,81 @@ final class DocStore {
     }
 }
 
+// MARK: - Images
+
+/// Images live in `images/` beside the documents. A name is set once, made
+/// unique when the image is added, and the file never changes afterwards, so
+/// syncing images is only ever "copy what the other side lacks".
+extension DocStore {
+    static let imageTypes = ["png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
+                             "webp": "image/webp", "heic": "image/heic", "tif": "image/tiff", "tiff": "image/tiff",
+                             "bmp": "image/bmp"]
+    static let maxImage = 32 << 20
+
+    var imagesDir: URL { dir.appendingPathComponent("images", isDirectory: true) }
+
+    func imageURL(_ name: String) -> URL? {
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard Self.imageTypes[ext] != nil, name.count < 200, !name.hasPrefix("."),
+              name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }) else { return nil }
+        return imagesDir.appendingPathComponent(name)
+    }
+
+    func imageNames() -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: imagesDir.path)) ?? []
+        return names.filter { imageURL($0) != nil }.sorted()
+    }
+
+    func readImage(_ name: String) -> Data? { imageURL(name).flatMap { try? Data(contentsOf: $0) } }
+
+    func writeImage(_ name: String, _ data: Data) throws {
+        guard let url = imageURL(name), data.count <= Self.maxImage else { throw CocoaError(.fileWriteInvalidFileName) }
+        try FileManager.default.createDirectory(at: imagesDir, withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// Saves a new image and returns its path for Markdown (`images/…`).
+    /// The name keeps a cleaned-up form of the original one plus a random tag,
+    /// so images added on two devices never collide.
+    func addImage(_ data: Data, name original: String?, ext: String) throws -> String {
+        var ext = ext.lowercased()
+        if ext == "jpeg" { ext = "jpg" }
+        guard Self.imageTypes[ext] != nil else { throw CocoaError(.fileWriteInvalidFileName) }
+        let stem = ((original ?? "") as NSString).deletingPathExtension
+            .folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
+            .map { $0.isASCII && ($0.isLetter || $0.isNumber) ? String($0).lowercased() : "-" }.joined()
+            .split(separator: "-").joined(separator: "-")
+        var name: String
+        repeat {
+            let tag = String(format: "%06x", UInt32.random(in: 0..<0x1000000))
+            name = (stem.isEmpty || stem.count > 60 ? "image" : stem) + "-" + tag + "." + ext
+        } while imageURL(name).map { FileManager.default.fileExists(atPath: $0.path) } == true
+        try writeImage(name, data)
+        return "images/" + name
+    }
+
+    /// Bytes and MIME type for a path the page asked for: relative to the
+    /// documents folder (normally `images/…`), or on the Mac an absolute path.
+    func imageFile(_ path: String) -> (Data, String)? {
+        let path = path.removingPercentEncoding ?? path
+        var url: URL
+        if path.hasPrefix("/") || path.hasPrefix("~") {
+            #if os(macOS)
+            url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+            #else
+            return nil
+            #endif
+        } else {
+            url = dir.appendingPathComponent(path)
+            guard url.standardizedFileURL.path.hasPrefix(dir.standardizedFileURL.path + "/") else { return nil }
+        }
+        url = url.standardizedFileURL
+        guard let mime = Self.imageTypes[url.pathExtension.lowercased()] ?? (url.pathExtension.lowercased() == "svg" ? "image/svg+xml" : nil),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return (data, mime)
+    }
+}
+
 // MARK: - Network
 
 enum SyncNet {
@@ -377,7 +452,7 @@ final class SyncHub {
     }
 
     private func manifest() -> [String: Any] {
-        ["op": "manifest", "docs": store.hashes(), "addrs": SyncNet.addresses(), "port": Int(port), "name": name]
+        ["op": "manifest", "docs": store.hashes(), "images": store.imageNames(), "addrs": SyncNet.addresses(), "port": Int(port), "name": name]
     }
 
     private func handle(_ m: [String: Any], from w: Wire) {
@@ -404,6 +479,13 @@ final class SyncHub {
                 self.changed([id])
                 self.poke(except: w)
             }
+        case "getimg":
+            reply(["op": "img", "data": store.readImage(id)?.base64EncodedString() ?? NSNull()])
+        case "putimg":
+            guard let b = m["data"] as? String, let data = Data(base64Encoded: b),
+                  (try? store.writeImage(id, data)) != nil else { reply(["op": "error"]); return }
+            reply(["op": "ok"])
+            changed(["images/" + id])
         case "del":
             flush {
                 let cur = self.store.hash(id)
@@ -873,6 +955,7 @@ final class SyncPeer {
             self.request(hello ? ["op": "hello", "name": self.name] : ["op": "manifest"]) { m in
                 guard let m = m, let docs = m["docs"] as? [String: String] else { self.finish(aborted: true); return }
                 self.learn(m)
+                self.remoteImages = m["images"] as? [String]
                 self.reconcile(docs)
             }
         }
@@ -883,15 +966,44 @@ final class SyncPeer {
     private var touched: [String] = []
     private func touch(_ ids: String...) { for id in ids where !touched.contains(id) { touched.append(id) } }
 
+    private var remoteImages: [String]?
+
     private func reconcile(_ remote: [String: String]) {
         let local = store.hashes()
         let ids = Array(Set(local.keys).union(remote.keys).union(state.bases.keys)).sorted()
         var i = 0
         func next() {
-            guard i < ids.count else { finish(aborted: false); return }
+            guard i < ids.count else { syncImages { self.finish(aborted: $0) }; return }
             let id = ids[i]; i += 1
             step(id, local[id], remote[id], state.bases[id]) { aborted in
                 if aborted { self.finish(aborted: true) } else { next() }
+            }
+        }
+        next()
+    }
+
+    /// Copies images each side lacks (a Mac too old to list images is skipped).
+    /// Images are never deleted by sync.
+    private func syncImages(_ done: @escaping (Bool) -> Void) {
+        guard let theirs = remoteImages.map(Set.init) else { done(false); return }
+        let mine = Set(store.imageNames())
+        var work = mine.subtracting(theirs).sorted().map { (true, $0) } + theirs.subtracting(mine).sorted().map { (false, $0) }
+        func next() {
+            guard !work.isEmpty else { done(false); return }
+            let (up, name) = work.removeFirst()
+            if up {
+                guard let data = store.readImage(name) else { next(); return }
+                request(["op": "putimg", "id": name, "data": data.base64EncodedString()]) { m in
+                    if m == nil { done(true) } else { next() }
+                }
+            } else {
+                request(["op": "getimg", "id": name]) { m in
+                    guard let m = m else { done(true); return }
+                    if let b = m["data"] as? String, let data = Data(base64Encoded: b), (try? self.store.writeImage(name, data)) != nil {
+                        self.touch("images/" + name)
+                    }
+                    next()
+                }
             }
         }
         next()

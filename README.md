@@ -6,6 +6,7 @@ A minimalist writing app for macOS and iPhone. Just your text and a cursor.
 - Write in Markdown; it stays plain text until you ask to see it rendered
 - Focus mode fades everything except the sentence you're writing
 - Every document is a plain `.md` file in `~/Documents/Paper`
+- Paste or drop an image and it's saved in `~/Documents/Paper/images`, with a `![](images/…)` line; ⌘E shows it. Paths to other images on your Mac work too
 - Syncs with Paper on your iPhone directly, device to device: no server, no account
 
 ## Build
@@ -26,6 +27,7 @@ Or `./build.sh` and open `build/Paper.app`.
 | ⌘N    | new document                           |
 | ⌘.    | focus mode                             |
 | ⌘E    | render markdown (Esc or type to return)|
+| ⌘F    | find (Enter / ⌘G next, ⇧⌘G previous, Esc back to the text) |
 | ⌘S    | save now (it also saves as you type)   |
 | ⌘/    | show shortcuts                         |
 | ⌘⌫    | in the document list: delete (press twice; goes to Trash) |
