@@ -12,7 +12,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 echo "Compiling…"
 swiftc -O -swift-version 5 \
   -framework Cocoa -framework WebKit \
-  -o "$APP/Contents/MacOS/Paper" shared/Sync.swift app/main.swift
+  -o "$APP/Contents/MacOS/Paper" shared/Sync.swift app/Publish.swift app/main.swift
 
 cp app/Info.plist "$APP/Contents/Info.plist"
 cp web/index.html "$APP/Contents/Resources/index.html"

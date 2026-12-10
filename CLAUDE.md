@@ -26,6 +26,7 @@ Repo: `git@github.com:FrankWhoee/paper.git`, branch `main`. `build/` is gitignor
 ```
 web/index.html     The entire editor UI — HTML/CSS/JS in one file, no dependencies, no build step. Shared by both apps.
 app/main.swift     Mac shell: NSWindow + WKWebView, menus, file storage bridge, sync hub.
+app/Publish.swift  File → Publish to Site (Mac only): marker parsing, writing essays/<name>.md, copying images. Foundation only.
 app/Info.plist     Bundle metadata (id com.frankwhoee.paper, min macOS 11).
 shared/Sync.swift  DocStore (the .md files), SyncHub (Mac), SyncPeer (iPhone), wire protocol. Compiled into both apps.
 ios/               Paper.xcodeproj (hand-written, no generator) + Paper/AppDelegate.swift, Info.plist, Settings.bundle, Assets.xcassets.
@@ -38,13 +39,25 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 ### Storage
 
 - Documents are plain `.md` files in `~/Documents/Paper/`. The id is the filename stem (`YYYY-MM-DD-HHMMSS`, set at creation and never renamed). Titles are derived from the first non-empty line (a leading `#`, `>` or `-` is stripped).
-- JS talks to Swift through `window.webkit.messageHandlers.paper.postMessage({op, ...})`, which returns a Promise (`WKScriptMessageHandlerWithReply`). Ops: `list`, `read`, `write`, `trash`, `getPref`, `setPref`. Prefs live in `UserDefaults` under `pref.<key>`; the current keys are `last` (the last open doc id), `focus`, `spell`, `spelling` (Mac: `en_CA` or `en_US`), `font` (`mono` or `serif`) and `appearance` (`system`, `light` or `dark`). Appearance is applied natively (`NSApp.appearance` on the Mac, the window's `overrideUserInterfaceStyle` on the iPhone) and the page's `prefers-color-scheme` CSS follows it.
+- JS talks to Swift through `window.webkit.messageHandlers.paper.postMessage({op, ...})`, which returns a Promise (`WKScriptMessageHandlerWithReply`). Ops: `list`, `read`, `write`, `trash`, `getPref`, `setPref` (plus `addImage`, `syncStatus`, and `publish` on the Mac). Prefs live in `UserDefaults` under `pref.<key>`; the current keys are `site` (Mac: the website folder for Publish), `last` (the last open doc id), `focus`, `spell`, `spelling` (Mac: `en_CA` or `en_US`), `font` (`mono` or `serif`) and `appearance` (`system`, `light` or `dark`). Appearance is applied natively (`NSApp.appearance` on the Mac, the window's `overrideUserInterfaceStyle` on the iPhone) and the page's `prefers-color-scheme` CSS follows it.
 - When `index.html` is opened in a plain browser (no bridge), it falls back to `localStorage` with the same API. This is handy for quick UI iteration: just open the file in a browser.
+- macOS "smart dashes" are off: the Mac sets `WebAutomaticDashSubstitutionEnabled` to false at launch (Frank asked; `--` turning into — broke `<!--` marker lines). On the iPhone, the keyboard's Smart Punctuation setting still applies.
 - Autosave runs 500ms after typing stops, and also on window blur, before unload, and on quit (`applicationShouldTerminate` awaits `window.paperFlush()` through `callAsyncJavaScript`).
 - **Images** live in `images/` inside the documents folder. Pasting or dropping an image in the editor sends it to native (`addImage` op, base64), which saves it as `<cleaned-up original name>-<6 random hex>.<ext>` and returns `images/…`; the page inserts `![](images/…)` on its own line (a drop goes after the line under the pointer). Image files are never changed after they're added. The rendered view loads any non-web image path through the `paper-img://f/<encoded path>` URL scheme (`ImageScheme` in each app, `DocStore.imageFile`): relative to the documents folder, or, on the Mac only, absolute. In a plain browser, images are kept in localStorage as data URLs. Max 32 MB each.
 - If you leave a document while it's empty, it is trashed. In the app, a trashed document goes to the macOS Trash.
 - On iOS, documents are `.md` files in the app's Documents folder (visible in the Files app); deleted ones move to `Application Support/Trash`. The bridge ops are the same.
 - `PAPER_HOME=/some/dir` (Mac, for testing) puts documents in `$PAPER_HOME/docs`, sync state in `$PAPER_HOME/sync.json`, and prefs in a separate defaults suite, so a test run never touches the real ones. Adding `PAPER_PAIR=1` starts pairing at launch and prints the code to stderr. Run a *copy* of the app with a different bundle id so the window position isn't shared either.
+
+### Publish (`app/Publish.swift`, Mac only)
+
+- Added 2026-12-10 so Frank's essays reach his website (`~/Projects/FrankWhoee.github.io`) without copy-pasting. A document opts in with a line of its own: `<!-- publish: <name> -->` (names `[A-Za-z0-9_-]+`, so nothing can land outside `essays/`).
+- File → Publish to Site (no key equivalent) asks the page for `window.paperCurrent()` after `paperFlush()`; ⇧⌘P in the page flushes and sends the `publish` op. Both end in `AppDelegate.publish(id)`, which toasts the result.
+- It writes the text minus marker lines (LF, one trailing newline) as a script, `<site>/essays/<name>.md.js` (`window.essayMarkdown = <JSON string>;`, `Publish.script`). There's no `.md` copy: the page loads the script with a `<script>` tag so it also works opened from disk (file:// blocks fetch). It copies each `images/…` the text shows into `<site>/images/`, skipping ones already there (images never change once added). Image paths stay `images/…`; the site's `js/essay.js` rewrites them to `../images/` and, for `essays/<name>.html`, loads `<name>.md.js`. The toast also mentions missing pictures and a missing `essays/<name>.html` page.
+- `<!-- next: <name> -->` adds `window.essayNext = {name, title, cover}` (or `null`) to the script for the page's Keep reading card. Title: the Paper document marked `publish: <name>`, else the site's `essays/<name>.md.js`. Cover: `<site>/essayAssets/<name>.*` or `<name>_cover.*` (jpg/jpeg/png/webp/gif, any case), as `../essayAssets/…`. Problems (no such essay, no cover, no page) go in the toast; an unknown essay means no card.
+- The site folder is the pref `site` (a path), chosen with an NSOpenPanel on first publish or File → Choose Website Folder…; it must contain `essays/`.
+- Lines that are only an HTML comment are skipped by the rendered view (`RE.comment`) and by titles (`titleOf`, `docTitle`).
+- On the iPhone ⇧⌘P toasts "publish from the Mac" (no `publish` op there).
+- Tests: `tests/publish.sh` (unit tests in `$TMPDIR`; with `~/Documents/Paper <site>` it also re-publishes the real essays into a temp folder and compares with the site's `.md.js` files). Run it outside the sandbox: `atomically:` writes go through a system temp folder.
 
 ### Sync (`shared/Sync.swift`)
 
@@ -86,6 +99,7 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 | ⌘F | find in the document: a faint field at the foot of the window (the only UI that isn't text; Frank asked for it). Case-insensitive, "n of m" beside it, the current match boxed (`#hit`, positioned from the mirror's text like the caret). Enter / ⌘G next, ⇧Enter / ⇧⌘G previous; Esc returns to the text with the match selected. A short selection becomes the query. ⌘G with the field closed reopens it at the next match |
 | ⌘; | spell check on/off (pref `spell`, on unless `0`; iPhone: Settings → Paper → Spell Check, re-applied on activation via `window.paperSetSpell`). Misspellings get WebKit's own underline, drawn by the transparent textarea, so it lines up with the mirror. No autocorrect (`autocorrect="off"`). Spelling is Canadian English unless Edit → Spelling → US English is chosen on the Mac (`applySpelling` sets `NSSpellChecker.shared` to `en_CA` or `en`, with automatic language detection off, then `window.paperRecheck()`). On the iPhone the spelling follows the keyboard's language; iOS gives the page no say. The Mac sets the `WebContinuousSpellCheckingEnabled` default at launch, since WKWebView checks nothing otherwise. WebKit only checks text typed since focus, so `recheck()` flips `spellcheck` off and, a frame later, on with a blur/focus whenever a document opens or spell check is turned on; that checks the whole document |
 | ⌘S | flush the save now |
+| ⇧⌘P | publish the open document to the website (see Publish) |
 | ⌘/ | shortcut hint toast |
 | ⌘⌫ | in the list: delete the selected document (press twice to confirm) |
 

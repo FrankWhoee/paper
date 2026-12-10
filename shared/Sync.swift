@@ -25,6 +25,7 @@ import CryptoKit
 func docTitle(of text: String) -> String {
     for raw in text.split(separator: "\n", maxSplits: 200, omittingEmptySubsequences: true) {
         var s = raw.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("<!--") && s.hasSuffix("-->") { continue }   // hidden lines (e.g. the publish marker) aren't titles
         while let c = s.first, "#>-*+".contains(c) { s.removeFirst() }
         s = s.replacingOccurrences(of: "*", with: "")
             .replacingOccurrences(of: "_", with: "")

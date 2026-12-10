@@ -30,12 +30,40 @@ Or `./build.sh` and open `build/Paper.app`.
 | ⌘F    | find (Enter / ⌘G next, ⇧⌘G previous, Esc back to the text) |
 | ⌘;    | spell check on/off (on by default; Canadian English, or US under Edit → Spelling) |
 | ⌘S    | save now (it also saves as you type)   |
+| ⇧⌘P   | publish to your website (see Publish below) |
 | ⌘/    | show shortcuts                         |
 | ⌘⌫    | in the document list: delete (press twice; goes to Trash) |
 
 In the document list, typing a name that doesn't exist and pressing Enter starts a new document with that title.
 
 **File → Show Documents Folder** opens `~/Documents/Paper` in Finder. Any `.md` file you drop there shows up in the list.
+
+## Publish
+
+To put a document on your website, add a hidden line anywhere in it (the
+bottom keeps it out of the title; the rendered view never shows it):
+
+```
+<!-- publish: how_to_get_skinny -->
+```
+
+Then **File → Publish to Site** (or ⇧⌘P) saves and writes the text, minus that
+line, to `essays/how_to_get_skinny.md.js` in your website folder (the Markdown
+as a script, so the page also opens straight from disk), and copies the
+pictures it shows into the site's `images/` folder. The first time, it asks for
+the website folder (the one with `essays/` in it); **File → Choose Website
+Folder…** changes it. Names are letters, digits, `-` and `_`.
+
+To end the essay with a "Keep reading" card for another one, add a second line:
+
+```
+<!-- next: what_beauty_feels_like -->
+```
+
+The card takes that essay's title (from its Paper document, or from the site if
+it's already published) and its cover from the site's `essayAssets/` folder
+(`what_beauty_feels_like.jpg` or `what_beauty_feels_like_cover.jpg`). Nothing is
+committed or pushed: that's still up to you. Publishing is Mac only.
 
 ## iPhone
 
@@ -84,8 +112,10 @@ let apps sync in the background, so the phone catches up whenever you open it.
 ```
 web/index.html     the editor, shared by both apps (also runs in a plain browser, saving to localStorage)
 app/main.swift     Mac shell: window, menus, file storage, sync hub
+app/Publish.swift  File → Publish to Site
 shared/Sync.swift  documents on disk, pairing and sync (Mac and iPhone)
 ios/               iPhone/iPad app (Xcode project)
 tests/run.sh       sync tests over loopback
+tests/publish.sh   publish tests
 build.sh
 ```

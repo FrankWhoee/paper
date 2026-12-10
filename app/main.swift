@@ -40,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         // default outside Safari); the page turns it on and off per field with
         // the spellcheck attribute (⌘;).
         UserDefaults.standard.set(true, forKey: "WebContinuousSpellCheckingEnabled")
+        // Never turn -- into an em dash (macOS "smart dashes"): it breaks
+        // Markdown and the <!-- publish: … --> line.
+        UserDefaults.standard.set(false, forKey: "WebAutomaticDashSubstitutionEnabled")
         let config = WKWebViewConfiguration()
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "paper")
         config.setURLSchemeHandler(ImageScheme(), forURLScheme: ImageScheme.scheme)
@@ -120,6 +123,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let spaced = code.prefix(3) + " " + code.suffix(3)
         toast("pairing code  \(spaced)\nopen Paper on your iPhone and enter it", 120)
     }
+
+    // MARK: Publish (app/Publish.swift)
+
+    /// File → Publish to Site: save, then publish the open document.
+    @objc func publishCurrent(_ sender: Any?) {
+        web.callAsyncJavaScript("if (window.paperFlush) { await window.paperFlush(); } return window.paperCurrent ? (window.paperCurrent() || '') : '';",
+                                arguments: [:], in: nil, in: .page) { result in
+            guard case let .success(value) = result, let id = value as? String, !id.isEmpty else {
+                self.toast("open a document to publish it", 2); return
+            }
+            self.publish(id)
+        }
+    }
+
+    func publish(_ id: String) {
+        guard let text = store.read(id), let name = Publish.name(in: text) else {
+            toast("to publish this document, add a line like\n<!-- publish: essay_name -->", 4); return
+        }
+        guard let site = siteFolder() ?? chooseSiteFolder() else { return }
+        do {
+            let r = try Publish.run(text: text, name: name, docsDir: store.dir, site: site)
+            var msg = "published  essays/\(name).md.js"
+            if !r.copied.isEmpty { msg += "\n\(r.copied.count) new picture" + (r.copied.count == 1 ? "" : "s") }
+            if !r.missing.isEmpty { msg += "\nmissing: " + r.missing.joined(separator: ", ") }
+            if !r.hasPage { msg += "\nno essays/\(name).html page yet" }
+            if let n = r.next { msg += "\nkeep reading  \(n.title)" }
+            for p in r.problems { msg += "\n" + p }
+            toast(msg, r.missing.isEmpty && r.hasPage && r.problems.isEmpty ? 2.5 : 5)
+        } catch {
+            toast("couldn't publish: \(error.localizedDescription)", 4)
+        }
+    }
+
+    /// The website folder (pref `site`), if it's still there.
+    func siteFolder() -> URL? {
+        guard let path = prefs.string(forKey: "pref.site") else { return nil }
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
+            ? URL(fileURLWithPath: path, isDirectory: true) : nil
+    }
+
+    /// File → Choose Website Folder…; also asked on the first publish.
+    @discardableResult
+    func chooseSiteFolder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose your website folder, the one with essays/ in it"
+        panel.prompt = "Choose"
+        if let current = siteFolder() { panel.directoryURL = current }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.appendingPathComponent("essays").path, isDirectory: &isDir), isDir.boolValue else {
+            toast("\(url.lastPathComponent) has no essays folder", 3); return nil
+        }
+        prefs.set(url.path, forKey: "pref.site")
+        toast("website folder  \(url.lastPathComponent)", 2)
+        return url
+    }
+
+    @objc func chooseSiteMenu(_ sender: Any?) { chooseSiteFolder() }
 
     /// Quit (saving as usual) and open the app again from the same place on
     /// disk, so a freshly installed build takes over. A small shell waits for
@@ -250,6 +315,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             }
         case "syncStatus":
             replyHandler(hub?.status(), nil)
+        case "publish":   // ⇧⌘P in the page, which has saved first
+            publish(id)
+            replyHandler(true, nil)
         case "getPref":
             replyHandler(prefs.string(forKey: "pref." + (body["key"] as? String ?? "")), nil)
         case "setPref":
@@ -287,6 +355,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         show.target = self
         let pair = fileMenu.addItem(withTitle: "Pair iPhone…", action: #selector(pairDevice(_:)), keyEquivalent: "")
         pair.target = self
+        fileMenu.addItem(.separator())
+        // ⇧⌘P is handled by the page (see the note on ⌘N above).
+        let publish = fileMenu.addItem(withTitle: "Publish to Site", action: #selector(publishCurrent(_:)), keyEquivalent: "")
+        publish.target = self
+        let site = fileMenu.addItem(withTitle: "Choose Website Folder…", action: #selector(chooseSiteMenu(_:)), keyEquivalent: "")
+        site.target = self
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         main.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = fileMenu

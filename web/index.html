@@ -331,6 +331,7 @@
 
   function titleOf(t) {
     for (const line of t.split('\n', 200)) {
+      if (/^\s*<!--.*-->\s*$/.test(line)) continue;   // hidden lines (e.g. the publish marker) aren't titles
       const s = line.replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+)?/, '').replace(/[*_`~]/g, '').trim();
       if (s) return s.slice(0, 80);
     }
@@ -631,6 +632,17 @@
     return writing;
   }
   window.paperFlush = flush;
+  window.paperCurrent = () => curId;   // File → Publish to Site asks which document is open
+
+  // ⇧⌘P: save, then publish the open document to the website (Mac only;
+  // app/Publish.swift). The document needs a <!-- publish: name --> line.
+  async function publish() {
+    if (!curId) return;
+    await flush();
+    if (!native) { toast('publishing works in the Mac app', 2000); return; }
+    try { await native.postMessage({ op: 'publish', id: curId }); }
+    catch { toast('publish from the Mac', 2000); }   // the iPhone has no publish op
+  }
 
   async function leaveDoc() {
     if (!curId) return;
@@ -1007,6 +1019,7 @@
     quote: /^\s*>\s?/,
     ul: /^\s*[-*+]\s+/,
     ol: /^\s*\d+[.)]\s+/,
+    comment: /^\s*<!--.*-->\s*$/,   // a hidden line, e.g. <!-- publish: name --> (⇧⌘P); not rendered
   };
   // Tables (GitHub style): a header row, a delimiter row such as |---|:--:|,
   // then rows until a blank line or a line with no |. \| is a literal pipe,
@@ -1036,7 +1049,7 @@
   const isGrid = (L, i) => i + 1 < L.length && PIPED.test(L[i]) && PIPED.test(L[i + 1]) && !TABLE_DELIM.test(L[i + 1]) &&
     splitRow(L[i]).length === splitRow(L[i + 1]).length;
   const isTable = (L, i) => hasDelim(L, i) || isGrid(L, i);
-  const startsBlock = l => RE.fence.test(l) || RE.heading.test(l) || RE.hr.test(l) || RE.quote.test(l) || RE.ul.test(l) || RE.ol.test(l);
+  const startsBlock = l => RE.fence.test(l) || RE.heading.test(l) || RE.hr.test(l) || RE.quote.test(l) || RE.ul.test(l) || RE.ol.test(l) || RE.comment.test(l);
 
   // Each top-level block carries data-l, the source line it starts on, so the
   // rendered view can open at the place the reader was looking at.
@@ -1045,7 +1058,7 @@
     let out = '', i = 0, m;
     while (i < L.length) {
       const l = L[i];
-      if (!l.trim()) { i++; continue; }
+      if (!l.trim() || RE.comment.test(l)) { i++; continue; }
       const at = ` data-l="${base + i}"`;
       if ((m = l.match(RE.fence))) {
         const buf = []; i++;
@@ -1213,6 +1226,7 @@
     `${MOD}F   find`,
     `${MOD};   spell check on/off`,
     `${MOD}S   save now`,
+    `⇧${MOD}P  publish to site`,
   ].join('\n');
 
   // ================= find (⌘F) =================
@@ -1312,6 +1326,7 @@
     if (view === 'pair') return;
     const mod = isMac ? e.metaKey : e.ctrlKey;
     if (mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === 'g' && view === 'edit' && fq.value) { e.preventDefault(); openFind(-1); return; }
+    if (mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); publish(); return; }
     if (mod && !e.altKey && !e.shiftKey) {
       const k = e.key.toLowerCase();
       if (k === 'o') { e.preventDefault(); view === 'lib' ? closeLib() : openLib(); return; }
