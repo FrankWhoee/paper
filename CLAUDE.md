@@ -26,6 +26,8 @@ Repo: `git@github.com:FrankWhoee/paper.git`, branch `main`. `build/` is gitignor
 ```
 web/index.html     The entire editor UI — HTML/CSS/JS in one file, no dependencies, no build step. Shared by both apps.
 app/main.swift     Mac shell: NSWindow + WKWebView, menus, file storage bridge, sync hub.
+desktop/           Windows/Linux shell in Go (webview_go: WebView2 / WebKitGTK). See "Windows and Linux" below.
+.github/workflows/build.yml  CI: builds Mac (universal), Windows and Linux (x86_64 + arm64) on every push; a v* tag publishes a release.
 app/Publish.swift  File → Publish to Site (Mac only): marker parsing, writing essays/<name>.md, copying images. Foundation only.
 app/Info.plist     Bundle metadata (id com.frankwhoee.paper, min macOS 11).
 shared/Sync.swift  DocStore (the .md files), SyncHub (Mac), SyncPeer (iPhone), wire protocol. Compiled into both apps.
@@ -70,6 +72,16 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 - **Addresses tried by the phone:** Bonjour results whose TXT `id` matches the paired Mac, the Settings "Mac address" (`syncHost`, `host` or `host:port`), and the addresses the Mac last reported. The first TLS connection to come up wins.
 - **Status:** the documents list shows one faint line at its foot (`#syncst`, hidden while a toast shows). The page asks with the `syncStatus` bridge op when the list opens, and native pushes changes with `window.paperSync(status)`. Mac: `SyncHub.status()` lists up to 3 devices by name with connected/last-seen (`seen` in the Mac's `sync.json`). Phone: `SyncPeer.status()` gives paired, Mac name, `state` (connecting / connected / syncing / offline / rejected / stopped; "offline" once the first connection round has failed; "rejected" when the Mac answers the handshake with a bad-MAC alert, i.e. the phone holds another Mac's key, and the phone then looks for pairing again) and `lastSync` (the phone's `sync.json`).
 - **Tests:** `tests/run.sh` (needs local ports and Bonjour, so run it outside a sandbox) covers pairing, edits both ways, deletes, conflict copies, delete vs edit, offline edits, a wrong code, a 400k document, the status reports and images both ways. It copies `synctest.swift` to a `main.swift` before compiling, since newer Swift allows top-level code only there.
+
+### Windows and Linux (`desktop/`)
+
+- Added 2026-12-10. `main.go` + `store.go` reimplement the bridge ops (`list`, `read`, `write`, `trash`, `addImage`, `getPref`, `setPref`; `syncStatus` returns null) with the same on-disk layout: `<Documents>/Paper/*.md` (Linux reads `XDG_DOCUMENTS_DIR`), `images/`, prefs as JSON in the user config dir (`Paper/prefs.json`). `PAPER_HOME` works as on the Mac. No sync, no Publish, no menus (so no font/appearance choice yet).
+- The page is served from `http://127.0.0.1:<random port>/<random token>/` by an in-process server, which also serves images at `img/<encoded path>` (the page uses `window.paperImgBase` instead of `paper-img://`). `index.html` is embedded with `go:embed`; `desktop/build.sh` copies it from `web/` first (the copy is gitignored).
+- A script injected before the page (`shim` in main.go) sets `window.paperBridge` (the page prefers it over WebKit's handler), opens http/mailto links with the system browser and stops all other navigation, and defines `paperClosing()` (flush, then quit).
+- Closing the window: `native_linux.c` catches GTK `delete-event`, `native_windows.c` subclasses the HWND for `WM_CLOSE`; both call `closeRequested()`, which runs `paperClosing()` and quits after 3s regardless. Linux also turns on WebKitGTK spell checking (`en_CA`, or `en_US` from the `spelling` pref); Windows spell check is WebView2's own. Trash: freedesktop Trash on Linux, Recycle Bin (`SHFileOperationW`) on Windows.
+- webview_go asks pkg-config for `webkit2gtk-4.0`; `desktop/build.sh` aliases it to 4.1 when only 4.1 exists. CI builds Linux on Ubuntu 22.04 for an older glibc.
+- It also builds and runs on a Mac (`native_darwin.go`, no close hook) for testing: `PAPER_HOME=… PAPER_TEST_JS='…' build/paper` runs a script after load, with `paperLog(s)` printing to stderr and `paperNative(msg)` the bridge; end it with `window.paperClosing()`.
+- Not yet run on real Windows or Linux by hand, only built by CI.
 
 ### iOS app (`ios/`)
 
@@ -129,6 +141,6 @@ The Markdown renderer is a small hand-written one in `index.html` (`markdown()` 
 
 ## Conventions
 
-- Keep `web/index.html` a single self-contained file: no frameworks, no CDN, no build step.
+- Keep `web/index.html` a single self-contained file: no frameworks, no CDN, no build step. It runs in four shells (Mac, iPhone, Windows/Linux, plain browser), so test bridge changes against `desktop/` too.
 - The visual language is monospace, a warm off-white or near-black background, low-contrast faint UI text, and transient toasts instead of persistent UI.
 - Ask Frank before adding visible UI elements.
