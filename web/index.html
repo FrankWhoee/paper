@@ -133,6 +133,11 @@
   #preview th { font-weight: 700; border-bottom: 1px solid var(--faint); }
   #preview td { border-bottom: 1px solid var(--dim); }
   #preview tr:last-child td { border-bottom: 0; }
+  #preview .pics table { width: 100%; table-layout: fixed; }
+  #preview .pics td, #preview .pics th { border: 0; padding: 0.2em 0.6em; text-align: center; vertical-align: top; color: var(--faint); }
+  #preview .pics td:first-child, #preview .pics th:first-child { padding-left: 0; }
+  #preview .pics td:last-child, #preview .pics th:last-child { padding-right: 0; }
+  #preview .pics img { display: block; margin: 0 auto; }
 
   /* ---------- library ---------- */
   #lib { padding-top: 16vh; }
@@ -993,8 +998,15 @@
     if (/\|\s*$/.test(l) && !/\\\|\s*$/.test(l) && cells.length > 1) cells.pop();
     return cells.map(c => c.trim());
   }
-  const isTable = (L, i) => i + 1 < L.length && L[i].includes('|') && L[i + 1].includes('|') && TABLE_DELIM.test(L[i + 1]) &&
+  // A table needs a delimiter row after its header, unless every row is
+  // fenced in pipes (| a | b |): two or more such rows with the same number of
+  // cells make a table with no header, e.g. pictures with captions under them.
+  const PIPED = /^\s*\|.*\|\s*$/;
+  const hasDelim = (L, i) => i + 1 < L.length && L[i].includes('|') && L[i + 1].includes('|') && TABLE_DELIM.test(L[i + 1]) &&
     splitRow(L[i]).length === splitRow(L[i + 1]).length;
+  const isGrid = (L, i) => i + 1 < L.length && PIPED.test(L[i]) && PIPED.test(L[i + 1]) && !TABLE_DELIM.test(L[i + 1]) &&
+    splitRow(L[i]).length === splitRow(L[i + 1]).length;
+  const isTable = (L, i) => hasDelim(L, i) || isGrid(L, i);
   const startsBlock = l => RE.fence.test(l) || RE.heading.test(l) || RE.hr.test(l) || RE.quote.test(l) || RE.ul.test(l) || RE.ol.test(l);
 
   // Each top-level block carries data-l, the source line it starts on, so the
@@ -1032,17 +1044,20 @@
           return '<li>' + (task ? (task[1] === ' ' ? '☐ ' : '☑ ') + inline(it.slice(task[0].length)) : inline(it)) + '</li>';
         }).join('') + `</${tag}>`;
       } else if (isTable(L, i)) {
-        const head = splitRow(L[i]), n = head.length;
-        const align = splitRow(L[i + 1]).map(d => {
+        const headed = hasDelim(L, i), head = splitRow(L[i]), n = head.length;
+        const align = headed ? splitRow(L[i + 1]).map(d => {
           const a = d.startsWith(':'), b = d.endsWith(':');
           return a && b ? 'center' : b ? 'right' : a ? 'left' : '';
-        });
+        }) : [];
         const cell = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${inline(c)}</${tag}>`;
         const row = (tag, cells) => '<tr>' + Array.from({ length: n }, (_, k) => cell(tag, cells[k] || '', k)).join('') + '</tr>';
         let body = '';
-        i += 2;
+        if (headed) i += 2;
         while (i < L.length && L[i].trim() && L[i].includes('|')) body += row('td', splitRow(L[i++]));
-        out += `<div class="table"${at}><table><thead>${row('th', head)}</thead>${body ? '<tbody>' + body + '</tbody>' : ''}</table></div>`;
+        const html = (headed ? `<thead>${row('th', head)}</thead>` : '') + (body ? '<tbody>' + body + '</tbody>' : '');
+        // a table holding pictures spreads its columns evenly across the page
+        const pics = html.includes('<img');
+        out += `<div class="table${pics ? ' pics' : ''}"${at}><table>${html}</table></div>`;
       } else {
         const buf = [];
         while (i < L.length && L[i].trim() && !startsBlock(L[i]) && !(buf.length && isTable(L, i))) buf.push(L[i++]);
