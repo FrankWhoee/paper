@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-CA">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
@@ -776,6 +776,7 @@
     if (announce) { toast(on ? 'spell check' : 'spell check off', 900); api.setPref('spell', on ? '1' : '0'); }
   }
   window.paperSetSpell = v => booted.then(() => setSpell(v !== '0'));
+  window.paperRecheck = () => booted.then(recheck);   // the spelling language changed
 
   // ---------- library ----------
   let all = [], shown = [], sel = 0, armedDelete = null;

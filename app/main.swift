@@ -144,6 +144,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         js("if (window.paperSetFont) window.paperSetFont(f)", ["f": serif ? "serif" : "mono"])
     }
 
+    /// Edit → Spelling: which English the spell checker uses. Canadian unless
+    /// US is chosen. (⌘; in the page turns checking on and off.)
+    var spellingMenu: NSMenu?
+
+    @objc func setSpelling(_ sender: NSMenuItem) {
+        prefs.set(sender.representedObject as? String, forKey: "pref.spelling")
+        applySpelling()
+        js("if (window.paperRecheck) window.paperRecheck()", [:])
+    }
+
+    func applySpelling() {
+        let us = prefs.string(forKey: "pref.spelling") == "en_US"
+        let checker = NSSpellChecker.shared
+        checker.automaticallyIdentifiesLanguages = false
+        _ = checker.setLanguage(us ? "en" : "en_CA")   // "en" is US English
+        for item in spellingMenu?.items ?? [] { item.state = (item.representedObject as? String == (us ? "en_US" : "en_CA")) ? .on : .off }
+    }
+
     /// View → Appearance: follow the system, or stay light or dark. The page
     /// and window colours follow NSApp.appearance on their own.
     var appearanceMenu: NSMenu?
@@ -282,6 +300,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        let spelling = NSMenu(title: "Spelling")
+        for (title, value) in [("Canadian English", "en_CA"), ("US English", "en_US")] {
+            let item = spelling.addItem(withTitle: title, action: #selector(setSpelling(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+        }
+        edit.addItem(withTitle: "Spelling", action: nil, keyEquivalent: "").submenu = spelling
+        spellingMenu = spelling
+        applySpelling()
         main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
 
         let viewMenu = NSMenu(title: "View")
