@@ -550,6 +550,10 @@ final class SyncPeer {
     /// Connection rounds since the last connection; after the first one fails
     /// the Mac counts as unreachable rather than still being looked for.
     private var attempts = 0
+    /// The Mac turned down this phone's key (it was paired with another Mac,
+    /// or the Mac's sync state was reset): only pairing again will help.
+    private var rejected = false
+    private var needsPairing: Bool { !isPaired || rejected }
 
     init(store: DocStore, stateURL: URL, name: String, label: String) {
         self.store = store
@@ -566,7 +570,7 @@ final class SyncPeer {
     func status() -> [String: Any] {
         var s: [String: Any] = ["role": "phone", "paired": isPaired, "mac": state.macName ?? "your Mac"]
         if let t = state.lastSync { s["last"] = t }
-        s["state"] = !running ? "stopped" : wire != nil ? (syncing ? "syncing" : "connected")
+        s["state"] = !running ? "stopped" : wire == nil && rejected ? "rejected" : wire != nil ? (syncing ? "syncing" : "connected")
             : attempts <= 1 ? "connecting" : "offline"
         return s
     }
@@ -666,6 +670,7 @@ final class SyncPeer {
             if self.wire != nil || !self.running { w.close(); return }
             self.wire = w
             self.attempts = 0
+            self.rejected = false
             self.retry?.cancel()
             self.candidates.values.forEach { $0.close() }
             self.candidates = [:]
@@ -674,6 +679,15 @@ final class SyncPeer {
         w.onMessage = { [weak self] m in self?.receive(m) }
         w.onClose = { [weak self, weak w] in
             guard let self = self else { return }
+            // A wrong pre-shared key fails the handshake with a "bad MAC"
+            // alert from the Mac (errSSLPeerBadRecordMac, -9820). Checked
+            // before dropping the candidate, the wire's only strong reference.
+            if w?.isReady != true, case let .tls(status)? = w?.error,
+               [errSSLPeerBadRecordMac, errSSLBadRecordMac].contains(status), !self.rejected {
+                self.rejected = true
+                self.statusChanged()
+                self.probePairing()
+            }
             if self.candidates[tag] === w { self.candidates[tag] = nil }
             if let w = w, self.wire === w {
                 self.wire = nil
@@ -707,7 +721,7 @@ final class SyncPeer {
     /// Bonjour doesn't reach): check whether the Mac has pairing open there.
     private func probePairing() {
         probeWork?.cancel()
-        guard running, !isPaired else { return }
+        guard running, needsPairing else { return }
         if !asking, pairWires.isEmpty, let port = NWEndpoint.Port(rawValue: SyncNet.pairPort) {
             for host in candidateHosts() {
                 let ep = NWEndpoint.hostPort(host: NWEndpoint.Host(host), port: port)
@@ -716,7 +730,7 @@ final class SyncPeer {
                     switch s {
                     case .ready:
                         c?.cancel()
-                        guard let self = self, self.running, !self.isPaired, !self.asking, self.pairWires.isEmpty else { return }
+                        guard let self = self, self.running, self.needsPairing, !self.asking, self.pairWires.isEmpty else { return }
                         self.ask(macName: "your Mac", endpoints: [ep])
                     case .failed, .waiting:
                         c?.cancel()
@@ -821,6 +835,7 @@ final class SyncPeer {
                 self.toast("paired with \(self.state.macName ?? "your Mac")", 2.2)
                 self.wire?.close()
                 self.attempts = 0
+                self.rejected = false
                 self.connect()
                 self.statusChanged()
             }

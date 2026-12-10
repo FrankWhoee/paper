@@ -86,6 +86,17 @@ step("wrong pairing code rejected", wait: 4) {
     if real == "000000" { code = "111111" }
     p3.start(); DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { check("p3 not paired", !p3.isPaired); p3.stop(); hub.stopPairing() }
 }
+step("phone holding another Mac's key is told to pair again", wait: 4) {
+    // As if p4 had paired with a different Mac: right address, wrong key.
+    let bogus = ["macId": "other-mac", "key": Data(repeating: 7, count: 32).base64EncodedString(),
+                 "macName": "TestMac", "addrs": ["127.0.0.1"], "port": Int(hub.port), "bases": [String: String]()] as [String: Any]
+    try! JSONSerialization.data(withJSONObject: bogus).write(to: root.appendingPathComponent("p4.json"))
+    let p4 = mkPeer(mkStore("p4"), "p4"); code = "999999"   // a wrong code, so it doesn't re-pair
+    p4.start()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+        check("p4 status rejected", p4.status()["state"] as? String == "rejected"); p4.stop()
+    }
+}
 step("large doc", wait: 2) { try! s1.write("2026-01-10-000000", String(repeating: "Long sentence here. ", count: 20000)); p1.localChanged() }
 step("check large", wait: 0.2) { same("400k doc") }
 DispatchQueue.main.async { run(0) }

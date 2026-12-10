@@ -840,6 +840,7 @@
     const last = s.last ? ` · last synced ${ago(s.last)}` : '';
     switch (s.state) {
       case 'syncing': case 'connected': return `synced with ${s.mac}`;
+      case 'rejected': return `${s.mac} doesn’t know this phone · pair again: on the Mac, File → Pair iPhone…`;
       case 'connecting': return `looking for ${s.mac}…` + last;
       default: return `can’t reach ${s.mac}` + last;
     }
