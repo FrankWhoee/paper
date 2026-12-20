@@ -53,7 +53,7 @@ jobs:
       - run: desktop/build.sh
       - run: |
           mkdir -p dist/paper
-          cp build/paper desktop/linux/install.sh desktop/linux/paper.desktop dist/paper/
+          cp build/paper desktop/linux/install.sh desktop/linux/paper.desktop desktop/linux/paper.png dist/paper/
           tar -C dist -czf paper-linux-${{ matrix.arch }}.tar.gz paper
       - uses: actions/upload-artifact@v4
         with:

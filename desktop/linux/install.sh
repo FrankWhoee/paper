@@ -4,16 +4,20 @@
 set -e
 cd "$(dirname "$0")"
 BIN="$HOME/.local/bin"
-APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+APPS="$DATA/applications"
+ICON="$DATA/icons/hicolor/512x512/apps/paper.png"
 
 if [ "${1:-}" = "--uninstall" ]; then
-  rm -f "$BIN/paper" "$APPS/paper.desktop"
+  rm -f "$BIN/paper" "$APPS/paper.desktop" "$ICON"
   echo "Paper removed. Your documents are still in ~/Documents/Paper."
   exit 0
 fi
 
 mkdir -p "$BIN" "$APPS"
 install -m 755 paper "$BIN/paper"
+mkdir -p "$(dirname "$ICON")" && install -m 644 paper.png "$ICON"
+command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$DATA/icons/hicolor" 2>/dev/null || true
 sed "s|^Exec=paper|Exec=$BIN/paper|" paper.desktop > "$APPS/paper.desktop"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" 2>/dev/null || true
 echo "Installed. Open Paper from your applications menu, or run: paper"

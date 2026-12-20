@@ -3,11 +3,12 @@ package main
 /*
 #cgo linux pkg-config: gtk+-3.0 webkit2gtk-4.0
 #include <stdlib.h>
-void paper_setup(void *window, const char *lang);
+void paper_setup(void *window, const char *lang, const void *icon, int iconLen);
 */
 import "C"
 
 import (
+	_ "embed"
 	"fmt"
 	"net/url"
 	"os"
@@ -20,10 +21,13 @@ import (
 	webview "github.com/webview/webview_go"
 )
 
+//go:embed icons/paper.png
+var iconPNG []byte
+
 //export paperCloseRequested
 func paperCloseRequested() { closeRequested() }
 
-// setupWindow catches the close button (to save first) and turns on WebKit's
+// setupWindow sets the window's icon, catches the close button (to save first) and turns on WebKit's
 // spell checker: Canadian English unless the spelling pref says US.
 func setupWindow(w webview.WebView, spelling string) {
 	lang := "en_CA"
@@ -32,7 +36,9 @@ func setupWindow(w webview.WebView, spelling string) {
 	}
 	cl := C.CString(lang)
 	defer C.free(unsafe.Pointer(cl))
-	C.paper_setup(w.Window(), cl)
+	icon := C.CBytes(iconPNG)
+	defer C.free(icon)
+	C.paper_setup(w.Window(), cl, icon, C.int(len(iconPNG)))
 }
 
 // moveToTrash follows the freedesktop.org Trash spec, so the file shows up in

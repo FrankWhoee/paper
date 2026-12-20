@@ -18,6 +18,7 @@ fi
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
+    (cd icons && windres -O coff -o ../rsrc_windows_amd64.syso paper.rc)   # the icon, linked into the .exe
     go build -trimpath -ldflags "-s -w -H windowsgui" -o ../build/Paper.exe .
     echo "Built build/Paper.exe" ;;
   *)

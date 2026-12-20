@@ -81,6 +81,7 @@ Why this shape: a thin Swift wrapper over the system WebKit gives a small (few M
 - Closing the window: `native_linux.c` catches GTK `delete-event`, `native_windows.c` subclasses the HWND for `WM_CLOSE`; both call `closeRequested()`, which runs `paperClosing()` and quits after 3s regardless. Linux also turns on WebKitGTK spell checking (`en_CA`, or `en_US` from the `spelling` pref); Windows spell check is WebView2's own. Trash: freedesktop Trash on Linux, Recycle Bin (`SHFileOperationW`) on Windows.
 - webview_go asks pkg-config for `webkit2gtk-4.0`; `desktop/build.sh` aliases it to 4.1 when only 4.1 exists. CI builds Linux on Ubuntu 22.04 for an older glibc.
 - It also builds and runs on a Mac (`native_darwin.go`, no close hook) for testing: `PAPER_HOME=… PAPER_TEST_JS='…' build/paper` runs a script after load, with `paperLog(s)` printing to stderr and `paperNative(msg)` the bridge; end it with `window.paperClosing()`.
+- Icons (the "paper," logo, made 2026-12-18): Windows links `desktop/icons/paper.ico` into the .exe as resource 32512 (IDI_APPLICATION, which webview loads for its window class), compiled by `windres` in `desktop/build.sh`; Linux sets the window icon from the embedded `icons/paper.png` and `install.sh` installs `linux/paper.png` into the hicolor theme (`Icon=paper`). The Mac uses `app/AppIcon.icns`, the iPhone `ios/Paper/Assets.xcassets/AppIcon.appiconset`.
 - Not yet run on real Windows or Linux by hand, only built by CI.
 
 ### iOS app (`ios/`)
@@ -124,7 +125,6 @@ The Markdown renderer is a small hand-written one in `index.html` (`markdown()` 
 - **Swift concurrency / SDK signature mismatches.** `AppDelegate` is `@MainActor`, and `build.sh` passes `-swift-version 5`. With newer SDKs the `WKScriptMessageHandlerWithReply` method may need `replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void`, and `decidePolicyFor`'s handler may need `@MainActor @Sendable`. Match whatever the compiler asks for.
 - `callAsyncJavaScript(_:arguments:in:in:completionHandler:)` needs macOS 11+. The function body returns `true` so the result isn't nil.
 - `web.setValue(false, forKey: "drawsBackground")` is private KVC. If it crashes, remove it, or use `web.underPageBackgroundColor` (macOS 12+).
-- `Info.plist` names `CFBundleIconFile AppIcon`, but no icon exists yet. That's harmless, and `build.sh` copies `app/AppIcon.icns` if one is added. Frank may want an icon later.
 - The first launch triggers the macOS "access Documents folder" prompt. That's expected.
 
 ## Verify
